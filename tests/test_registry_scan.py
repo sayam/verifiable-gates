@@ -262,6 +262,40 @@ def test_a_test_gate_naming_a_file_that_does_not_exist(
     assert "no such file" in capsys.readouterr().out
 
 
+def test_a_test_gate_naming_a_file_pytest_would_not_collect(
+    tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Replayed 2026-12-27 from the 0.10.0 bundle (the set's VG-12): a `kind: test` row
+    naming `README.md`, with no tests directory, passed — a test row was held to *a file
+    that exists*, and any file exists. It is held to what the harness runs: a file pytest
+    collects, `test_*.py` or `*_test.py`, the one filter the partition already reads."""
+    registry = (
+        "version: 1\ngates:\n  - id: a-rule\n    title: t\n    kind: test\n"
+        "    enforced_by: {job: test, tests: [README.md]}\n"
+    )
+    root = a_project(tmp_path, registry, **{"README.md": "# fixture\n"})
+
+    assert scanner.main(root) == 1
+    out = capsys.readouterr().out
+    assert "a-rule: README.md is not a file pytest collects" in out, out
+
+
+@pytest.mark.parametrize("name", ["tests/test_known.py", "tests/known_test.py"])
+def test_a_test_gate_naming_a_file_pytest_collects_is_quiet(
+    tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str], name: str
+) -> None:
+    """The control for the case above: both spellings pytest collects by default pass
+    the forward check and are claimed by the partition — one predicate, read twice."""
+    registry = (
+        "version: 1\ngates:\n  - id: a-rule\n    title: t\n    kind: test\n"
+        f"    enforced_by: {{job: test, tests: [{name}]}}\n"
+    )
+    root = a_project(tmp_path, registry, **{name: "def test_x() -> None: ...\n"})
+
+    assert scanner.main(root) == 0
+    assert capsys.readouterr().out == ""
+
+
 def test_a_test_gate_with_no_files_listed(
     tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -794,6 +828,112 @@ def test_a_step_gate_whose_step_cannot_fail(
 
     assert scanner.main(root) == 1
     assert "cannot fail" in capsys.readouterr().out
+
+
+def test_a_step_gate_whose_step_never_runs(
+    tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Replayed 2026-12-27 from the 0.10.0 bundle (the set's VG-13): the step a `kind: step`
+    gate names carrying `if: false` passed, because the step-level read knew
+    `continue-on-error` alone and `if: false` was read at the job level only. A step that
+    never starts cannot fail, the same way a job that never starts cannot."""
+    registry = (
+        "version: 1\ngates:\n  - id: a-rule\n    title: t\n    kind: step\n"
+        "    enforced_by: {job: x, step: Doctor}\n"
+    )
+    root = a_project(tmp_path, registry)
+    (root / ".github" / "workflows" / "ci.yml").write_text(
+        "name: t\non: push\njobs:\n  x:\n    runs-on: ubuntu-latest\n    steps:\n"
+        "      - name: Doctor\n        if: false\n        run: echo\n",
+        encoding="utf-8",
+    )
+
+    assert scanner.main(root) == 1
+    out = capsys.readouterr().out
+    assert "a-rule: the step it names is `if: false`, so it never runs" in out, out
+
+
+def test_a_step_whose_if_is_an_expression_is_left_alone(
+    tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The control for the case above, written first: an `if:` holding an expression is
+    not a literal false, at the step level as at the job level."""
+    registry = (
+        "version: 1\ngates:\n  - id: a-rule\n    title: t\n    kind: step\n"
+        "    enforced_by: {job: x, step: Doctor}\n"
+    )
+    root = a_project(tmp_path, registry)
+    (root / ".github" / "workflows" / "ci.yml").write_text(
+        "name: t\non: push\njobs:\n  x:\n    runs-on: ubuntu-latest\n    steps:\n"
+        "      - name: Doctor\n        if: github.event_name == 'push'\n        run: echo\n",
+        encoding="utf-8",
+    )
+
+    assert scanner.main(root) == 0
+    assert capsys.readouterr().out == ""
+
+
+@pytest.mark.parametrize(
+    "step",
+    ["continue-on-error: true", "if: false"],
+    ids=["continue-on-error", "if-false"],
+)
+def test_a_job_gate_whose_every_run_step_cannot_fail(
+    tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str], step: str
+) -> None:
+    """Replayed 2026-12-27 from the 0.10.0 bundle (the set's VG-03b): the starting
+    workflow's one `run:` step — the doctor — put under `continue-on-error: true` left the
+    job gate green, because the step-level read served step gates only. A job whose every
+    `run:` step cannot fail can fail only on the actions around it, never on what it runs;
+    the `uses:` steps are not judged, since an action may be the gate itself."""
+    root = a_project(tmp_path, TOOTHLESS_JOB)
+    (root / ".github" / "workflows" / "ci.yml").write_text(
+        "name: t\non: push\njobs:\n  x:\n    runs-on: ubuntu-latest\n    steps:\n"
+        "      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1\n"
+        f"      - {step}\n        run: python3 tools/gates_doctor.py\n",
+        encoding="utf-8",
+    )
+
+    assert scanner.main(root) == 1
+    out = capsys.readouterr().out
+    assert "a-rule: every `run:` step of the job" in out, out
+    assert "nothing it runs can fail the run" in out, out
+
+
+def test_a_job_with_one_step_that_cannot_fail_beside_one_that_can_is_left_alone(
+    tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The boundary of the case above, written first: an upload step under
+    `continue-on-error: true` beside the step that holds the rule leaves the job able to
+    fail, and the gate keeps its teeth. The row that wants to be exact names the step."""
+    root = a_project(tmp_path, TOOTHLESS_JOB)
+    (root / ".github" / "workflows" / "ci.yml").write_text(
+        "name: t\non: push\njobs:\n  x:\n    runs-on: ubuntu-latest\n    steps:\n"
+        "      - run: python3 tools/gates_doctor.py\n"
+        "      - continue-on-error: true\n        run: upload the log\n",
+        encoding="utf-8",
+    )
+
+    assert scanner.main(root) == 0
+    assert capsys.readouterr().out == ""
+
+
+def test_a_step_that_is_not_a_mapping_is_not_judged(
+    tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The subset reader hands a scalar step (`- echo`) over as a string; the platform
+    would refuse the file, and this scanner judges workflows, not their grammar. Such a
+    step is neither a `run:` step nor a toothless one, and the job beside it is read as
+    it would have been."""
+    root = a_project(tmp_path, TOOTHLESS_JOB)
+    (root / ".github" / "workflows" / "ci.yml").write_text(
+        "name: t\non: push\njobs:\n  x:\n    runs-on: ubuntu-latest\n    steps:\n"
+        "      - echo\n      - run: python3 tools/gates_doctor.py\n",
+        encoding="utf-8",
+    )
+
+    assert scanner.main(root) == 0
+    assert capsys.readouterr().out == ""
 
 
 def test_a_job_that_can_fail_is_left_alone(
