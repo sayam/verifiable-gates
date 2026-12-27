@@ -87,22 +87,31 @@ def _shown(text: str | pathlib.Path) -> str:
 # (entities are decoded inside an attribute value — and only there: `&lt;script&gt;`
 # in text is text), and treats a `<!--` that never closes as a comment to the end
 # of the file. Each was misread by a per-line pattern on the raw text (self-audit,
-# 2026-08-31). Patterns run on the whole file; a finding's line is the line its
-# attribute name starts on.
-PATTERNS = (
+# 2026-08-31). An attribute is read inside a tag and nowhere else: `<p>Set style=compact
+# in preferences.</p>` was *inline style=*, prose read as markup (replayed from the
+# 0.10.0 bundle, 2026-12-27). A finding's line is the line its attribute name starts on.
+ATTRIBUTE_PATTERNS = (
     (
         re.compile(r"(?:^|[\s\"'/])(?P<at>on\w+)\s*=", re.IGNORECASE | re.MULTILINE),
         "inline handler (on*=)",
     ),
     (re.compile(r"(?:^|[\s\"'/])(?P<at>style)\s*=", re.IGNORECASE | re.MULTILINE), "inline style="),
-    (re.compile(r"(?P<at><style\b)", re.IGNORECASE), "inline <style>"),
     (re.compile(r"(?P<at>javascript:)", re.IGNORECASE), "javascript: URI"),
 )
+STYLE_OPEN = re.compile(r"(?P<at><style\b)", re.IGNORECASE)
+# A tag, from `<name` to its `>`, with a `>` inside a quoted value not ending it, and an
+# unclosed tag running to the end of the file — the browser's read, and the one place an
+# attribute can be.
+TAG = re.compile(r"""<[A-Za-z](?:[^>"']|"[^"]*"|'[^']*')*(?:>|\Z)""")
 # A `<script` tag can close on a later line — `<script` then `type="module">` —
 # and a per-line pattern that wanted the `>` on the same line read past it
 # (outside audit, 2026-08-31). The tag is read to its `>` wherever that is.
 SCRIPT_OPEN = re.compile(r"<script\b", re.IGNORECASE)
-SRC_IN_TAG = re.compile(r"\bsrc\s*=", re.IGNORECASE)
+# `\b` holds between `-` and `s`, so `data-src=` read as `src=` and a `<script>` with code
+# in it passed (replayed from the 0.10.0 bundle, 2026-12-27): an attribute name is not the
+# tail of another.
+SRC_IN_TAG = re.compile(r"(?<![\w-])src\s*=", re.IGNORECASE)
+ENTITY = re.compile(r"&(?:#[0-9]+|#[xX][0-9a-fA-F]+|[A-Za-z][A-Za-z0-9]*);?")
 COMMENT = re.compile(r"<!--.*?(?:-->|\Z)", re.DOTALL)
 ATTRIBUTE_VALUE = re.compile(r"""=\s*(?:"[^"]*"|'[^']*')""")
 # What a browser serves as a template: the suffixes Jinja and Flask projects use.
@@ -215,18 +224,40 @@ def _without_comments(text: str) -> str:
 
 def _values_decoded(text: str) -> str:
     """Every quoted attribute value with its entities decoded, the way the browser reads
-    it before it looks for a scheme — control characters dropped, so a `&#10;` cannot
-    move a line, and the text outside the quotes untouched."""
+    it before it looks for a scheme — a control character an *entity* produced is dropped,
+    so `java&#10;script:` reads as the browser reads it and a `&#10;` cannot move a line;
+    the file's own newlines stay. Dropping every control character in the value took the
+    literal newline of `title="first\\nsecond"` with it, and the `style=` on the next line
+    was reported one line early (replayed from the 0.10.0 bundle, 2026-12-27). The text
+    outside the quotes is untouched."""
 
-    def decode(match: re.Match[str]) -> str:
-        value = html.unescape(match.group())
-        return re.sub(r"[\x00-\x1f]", "", value)
+    def entity(match: re.Match[str]) -> str:
+        return re.sub(r"[\x00-\x1f]", "", html.unescape(match.group()))
 
-    return ATTRIBUTE_VALUE.sub(decode, text)
+    return ATTRIBUTE_VALUE.sub(lambda value: ENTITY.sub(entity, value.group()), text)
 
 
 def _line(text: str, position: int) -> int:
     return text.count("\n", 0, position) + 1
+
+
+def _attribute_hits(text: str) -> set[tuple[int, str]]:
+    """Every attribute-level finding, read inside the tags of the comment-blanked text.
+
+    Each tag is decoded on its own, so a `&quot;` inside a value cannot reshape the tag
+    before it is found; decoding only ever drops characters an entity produced, so the
+    newlines before a match are the file's own and the line is counted from them.
+    """
+    hits: set[tuple[int, str]] = set()
+    for tag in TAG.finditer(text):
+        decoded = _values_decoded(tag.group())
+        before = _line(text, tag.start())
+        for pattern, label in ATTRIBUTE_PATTERNS:
+            hits |= {
+                (before + decoded.count("\n", 0, match.start("at")), label)
+                for match in pattern.finditer(decoded)
+            }
+    return hits
 
 
 def _script_lines(text: str) -> list[int]:
@@ -338,11 +369,11 @@ def _judge(root: pathlib.Path) -> int:
 
     findings: list[str] = []
     for path in paths:
-        text = _values_decoded(_without_comments(_text(path)))
-        hits = {
-            (_line(text, match.start("at")), label)
-            for pattern, label in PATTERNS
-            for match in pattern.finditer(text)
+        text = _without_comments(_text(path))
+        hits = _attribute_hits(text)
+        hits |= {
+            (_line(text, match.start("at")), "inline <style>")
+            for match in STYLE_OPEN.finditer(text)
         }
         hits |= {(lineno, "inline <script>") for lineno in _script_lines(text)}
         findings += [
