@@ -14,6 +14,19 @@ Four directions:
   a finding
 - **back (tests)**: every test file is claimed by exactly one gate, a partition,
   so anything new and unclaimed has to speak rather than slip past
+- **back (scans)**: every scan the doctor runs off `tools/overlay.json` has a row —
+  the row `adr-index-complete` taken out of the index left every gate green, because
+  the index was held to the jobs and nothing held it to the scans (replayed from the
+  0.10.0 bundle, 2026-12-27)
+
+And one effect check: a gate whose job or step cannot turn the build red is a row in
+the index and nothing else.
+
+**Not read, by decision (2026-12-27)**: what a `run:` line runs. A job that keeps its
+name and runs `echo` where it ran the doctor is caught by nothing here — the index is
+about where a gate is held, not about the text of the command, and the command's own
+presence is the installed record's to hold (`python3 tools/gates_doctor.py --installed`)
+and the log's to show.
 
 **The YAML reader is a deliberately narrow subset**: stdlib only, because this
 file is shipped into projects that have installed nothing. Anything outside the
@@ -397,6 +410,30 @@ def load(text: str) -> object:
         message = f"stopped early — inconsistent indentation at {lines[index][1]!r}"
         raise SubsetError(message)
     return value
+
+
+OVERLAY = "tools/overlay.json"
+
+
+def _overlay_scans(root: pathlib.Path) -> tuple[set[str], str]:
+    """The ids of the scans the doctor runs, read off the installed overlay, or the
+    sentence saying why the overlay could not be read. No overlay is the quiet half: a
+    project without the bundle's `tools/` has no doctor and nothing to hold rows to."""
+    path = root / OVERLAY
+    if not path.is_file():
+        return set(), ""
+    try:
+        raw = json.loads(path.read_text(encoding="utf-8"))
+    except OSError as error:
+        return set(), f"{OVERLAY}: {error.strerror or error}"
+    except ValueError as error:
+        return set(), f"{OVERLAY}: not JSON ({error})"
+    if not isinstance(raw, dict) or not isinstance(raw.get("gates"), dict):
+        return set(), f"{OVERLAY}: no 'gates' object"
+    wrong = [gid for gid, entry in raw["gates"].items() if not isinstance(entry, dict)]
+    if wrong:
+        return set(), f"{OVERLAY}: gate {wrong[0]!r} is not an object"
+    return {str(gid) for gid, entry in raw["gates"].items() if entry.get("kind") == "scan"}, ""
 
 
 def _toothless(workflow: dict[str, Any], job: dict[str, Any]) -> str:
@@ -828,6 +865,16 @@ def _judge(root: pathlib.Path) -> int:
             f"job with no gate in the index: {job} — add a row to {index}: id, title,"
             f" kind: job, severity, enforced_by: {{job: {job}}}"
             for job in sorted(set(jobs) - covered)
+        ]
+        scans, why_not = _overlay_scans(root)
+        if why_not:
+            findings.append(f"the overlay could not be read — {why_not}")
+        carried = {str(gate["id"]) for gate in gates}
+        findings += [
+            f"scan {gid} in {OVERLAY} has no row in {index} — the doctor runs it on every"
+            f" push and the index does not carry it; add a row: id: {gid}, title, kind: job,"
+            " severity, enforced_by: {job: <the job that runs the doctor>}"
+            for gid in sorted(scans - carried)
         ]
         findings += _back(gates, root, config, index)
 

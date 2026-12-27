@@ -775,6 +775,110 @@ def test_a_gate_listing_tests_under_another_kind(
     assert "lists tests" in capsys.readouterr().out
 
 
+# ---------------------------------------------------------------- the overlay
+
+
+SCAN_ROW = (
+    "  - id: {gid}\n    title: t\n    kind: job\n    severity: blocking\n"
+    "    enforced_by: {{job: test}}\n"
+)
+
+
+def an_overlay(*gates: tuple[str, str]) -> str:
+    return json.dumps({"gates": {gid: {"kind": kind, "title": "t"} for gid, kind in gates}})
+
+
+def test_a_scan_the_overlay_runs_and_the_index_does_not_carry(
+    tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Replayed 2026-12-27 from the 0.10.0 bundle (the set's VG-02): the row
+    `adr-index-complete` taken out of `gates.yaml` left every gate green, because the
+    index was held to the jobs and nothing held it to the scans the doctor runs off
+    `tools/overlay.json`. A scan the doctor runs on every push is a gate; an index without
+    its row is an index that does not carry it (the owner's word, 2026-12-27: the first of
+    the item's options for VG-02)."""
+    registry = "version: 1\ngates:\n" + SCAN_ROW.format(gid="actions-sha-pinned")
+    overlay = an_overlay(("actions-sha-pinned", "scan"), ("adr-index-complete", "scan"))
+    root = a_project(tmp_path, registry, **{"tools/overlay.json": overlay})
+
+    assert scanner.main(root) == 1
+    out = capsys.readouterr().out
+    assert "scan adr-index-complete in tools/overlay.json has no row in gates.yaml" in out, out
+    assert "actions-sha-pinned" not in out, out
+
+
+def test_an_index_carrying_every_scan_is_quiet(
+    tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The control for the case above, written first (Q3): both scans have their row."""
+    registry = (
+        "version: 1\ngates:\n"
+        + SCAN_ROW.format(gid="actions-sha-pinned")
+        + SCAN_ROW.format(gid="adr-index-complete")
+    )
+    overlay = an_overlay(("actions-sha-pinned", "scan"), ("adr-index-complete", "scan"))
+    root = a_project(tmp_path, registry, **{"tools/overlay.json": overlay})
+
+    assert scanner.main(root) == 0
+    assert capsys.readouterr().out == ""
+
+
+def test_a_suite_gate_in_the_overlay_needs_no_row(
+    tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A rule of kind `suite` is one the bundle names and cannot decide: the project writes
+    the test, then the row. Until then it is pending in the doctor, not missing here."""
+    registry = "version: 1\ngates:\n" + SCAN_ROW.format(gid="actions-sha-pinned")
+    overlay = an_overlay(("actions-sha-pinned", "scan"), ("tests-exist", "suite"))
+    root = a_project(tmp_path, registry, **{"tools/overlay.json": overlay})
+
+    assert scanner.main(root) == 0
+    assert capsys.readouterr().out == ""
+
+
+@pytest.mark.parametrize(
+    ("overlay", "said"),
+    [
+        ("{not json", "could not be read"),
+        ('{"gates": []}', "no 'gates' object"),
+        ('{"gates": {"x": null}}', "gate 'x' is not an object"),
+    ],
+    ids=["not-json", "gates-a-list", "entry-null"],
+)
+def test_an_overlay_that_cannot_be_read_is_a_finding(
+    tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str], overlay: str, said: str
+) -> None:
+    """An overlay that is there and will not read is the third answer, said as a finding
+    on the route the unreadable workflow already takes — never a quiet pass over the scans
+    it would have named, and never a traceback."""
+    registry = "version: 1\ngates:\n" + SCAN_ROW.format(gid="actions-sha-pinned")
+    root = a_project(tmp_path, registry, **{"tools/overlay.json": overlay})
+
+    assert scanner.main(root) == 1
+    out = capsys.readouterr().out
+    assert "tools/overlay.json" in out, out
+    assert said in out, out
+
+
+def test_an_overlay_it_may_not_read_is_named(
+    tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    registry = "version: 1\ngates:\n" + SCAN_ROW.format(gid="actions-sha-pinned")
+    root = a_project(tmp_path, registry, **{"tools/overlay.json": an_overlay()})
+    closed = root / "tools" / "overlay.json"
+    closed.chmod(0o000)
+
+    try:
+        code = scanner.main(root)
+    finally:
+        closed.chmod(0o644)
+
+    assert code == 1
+    out = capsys.readouterr().out
+    assert "tools/overlay.json" in out, out
+    assert "Permission denied" in out, out
+
+
 # ---------------------------------------------------------------- teeth
 
 

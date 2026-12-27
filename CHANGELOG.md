@@ -8,6 +8,21 @@ Notable changes to this project. The format follows
 
 ### Fixed
 
+- **The registry scanner holds the index to the scans the doctor runs.** Replayed from
+  the 0.10.0 bundle on a synthetic tree (2026-12-27): the row `adr-index-complete` taken out
+  of `gates.yaml` left every gate green, `gates-registry-total` included, because the index
+  was held to the jobs and nothing held it to the scans the doctor runs off
+  `tools/overlay.json`. Every gate of kind `scan` in the overlay now needs a row of its id;
+  the finding names the scan, the index and the row to add. A rule of kind `suite` needs no
+  row until the project writes its test, as the shipped index says; a project without
+  `tools/` has no overlay and nothing to hold rows to; an overlay that is there and will not
+  read — not JSON, no `gates` object, an entry that is not an object, a file this scanner may
+  not open — is a finding on the route the unreadable workflow already takes. One control
+  written first, seven tests red-then-green, each guard proved by reverting it alone. And one
+  boundary written down rather than crossed: what a `run:` line runs is not read, by decision
+  — a job that runs `echo` where it ran the doctor is the installed record's and the log's to
+  catch, and the scanner's module docstring says so.
+
 - **A gate keeps its name and loses its teeth in three more ways the registry scanner now
   reads.** Each replayed from the 0.10.0 bundle on a synthetic tree (2026-12-27) and
   reproduced here before a line changed. The step a `kind: step` row names carrying
