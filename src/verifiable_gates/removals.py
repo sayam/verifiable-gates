@@ -184,9 +184,12 @@ def removed_entries(
         elif line.startswith("-") and not line.startswith("---"):
             if match := pile.pattern.match(line[1:]):
                 gone.append(match.group(1).strip())
-        elif line.startswith("+") and not line.startswith("+++"):
-            if match := pile.pattern.match(line[1:]):
-                added.add(match.group(1).strip())
+        elif (
+            line.startswith("+")
+            and not line.startswith("+++")
+            and (match := pile.pattern.match(line[1:]))
+        ):
+            added.add(match.group(1).strip())
     flush()
     return found, edits
 
