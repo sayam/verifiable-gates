@@ -8,6 +8,14 @@ Notable changes to this project. The format follows
 
 ### Changed
 
+- **Six decisions re-decided on their clock.** `xenon-floor-at-reality`, `interrogate-at-84`,
+  `merge-switches-unreadable-by-the-token`, `doctor-all-na-exits-zero`, `harness-all-skip-exits-zero`
+  and `dependabot-runs-nowhere-here` carried `revisit 2026-11-30`; the date passed on 2026-12-01 and
+  `test_no_revisit_date_has_passed` has been red on `main` since. None of the six expiry conditions
+  has occurred, so the owner moved each clock to 2027-02-28 (2026-12-27), the date the other
+  twelve clocked rows already carry; the rows themselves are unchanged, and the copy in
+  `tests/test_decisions.py` moved with them.
+
 - **The commit gate refuses every attribution line a tool writes for itself, not two.**
   `FORBIDDEN_TRAILERS` grew from `Co-authored-by:` and `Claude-Session:` to sixteen keys
   (`Generated-by:`, `Designed-by:`, `Assisted-by:`, `Made-with:`, `AI-Agent:` and the rest), and
