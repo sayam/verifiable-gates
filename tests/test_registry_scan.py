@@ -914,3 +914,18 @@ def test_a_tests_directory_it_cannot_enter_is_not_an_empty_one(
 
     assert code == 2, "a tests directory it could not enter was read as one holding nothing"
     assert "cannot read the tree" in capsys.readouterr().err
+
+
+def test_a_row_without_kind_is_a_finding_not_a_traceback(
+    tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Replayed 2026-12-27 from the 0.10.0 bundle (the set's VG-04): a row with no `kind`
+    was reported as a finding and then read again as a usable gate, so the forward pass
+    died on `gate["kind"]` — `KeyError`, exit 1 through the doctor's `[error]`, the code
+    that means findings, out of a scan that had stopped answering. The row is a finding
+    and nothing more: said, and not walked."""
+    registry = "version: 1\ngates:\n  - id: a-rule\n    title: t\n    enforced_by: {job: test}\n"
+    assert scanner.main(a_project(tmp_path, registry)) == 1
+    out = capsys.readouterr().out
+    assert "a-rule: kind None is not one of" in out, out
+    assert "Traceback" not in out

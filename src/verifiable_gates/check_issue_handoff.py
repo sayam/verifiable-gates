@@ -146,6 +146,11 @@ def main(argv: list[str] | None = None) -> int:
     try:
         closing = closing_issues(args.pr)
         labelled = {issue["number"]: labels_of(issue["number"]) for issue in closing}
+        # Inside the guard, because it reads the answer too: an issue returned without
+        # `title` was a `KeyError` out of `problems()`, raised after the `except` written
+        # for exactly this class had been passed (replayed from the 0.10.0 bundle,
+        # 2026-12-27).
+        found = problems(closing, labelled, args.body)
     except (PermissionError, RuntimeError) as problem:
         # Neither pass nor fail: the gate could not look. Exit 2, like the
         # censuses, so a platform hiccup is never read as "no issue closed".
@@ -166,7 +171,6 @@ def main(argv: list[str] | None = None) -> int:
         print("this pull request closes no issue")
         return 0
 
-    found = problems(closing, labelled, args.body)
     if found:
         print(report(found), file=sys.stderr)
         return 1

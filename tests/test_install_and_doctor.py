@@ -4962,3 +4962,21 @@ def test_in_process_a_scope_covers_no_finding_that_names_no_file() -> None:
     assert scoped.covers("adr-index-complete", pathlib.Path("scaffold.json"))
     assert not scoped.covers("adr-index-complete", None)
     assert not scoped.covers("another-gate", pathlib.Path("scaffold.json"))
+
+
+def test_a_manifest_whose_gate_entry_is_not_an_object_cannot_be_read(
+    installed: pathlib.Path,
+) -> None:
+    """Replayed 2026-12-27 from the 0.10.0 bundle (the set's VG-10): an overlay of
+    `{"gates": {"test": null}}` passed `_is_manifest`, which checked the top shape, and
+    died one function later on `entry.get` — `AttributeError`, exit 1, after the *not the
+    one that was installed* banner. A manifest is read or it is not: an entry that is not
+    an object is *cannot read the manifest*, exit 2, naming the gate."""
+    (installed / "tools" / "overlay.json").write_text(
+        json.dumps({"gates": {"test": None}}), encoding="utf-8"
+    )
+    done = run_doctor(installed)
+    assert done.returncode == 2, done.stdout + done.stderr
+    assert "cannot read the manifest" in done.stderr, done.stderr
+    assert "gate 'test' is not an object" in done.stderr, done.stderr
+    assert "Traceback" not in done.stderr, done.stderr

@@ -354,3 +354,16 @@ def test_a_platform_the_gate_cannot_ask_is_the_third_answer(
 
     assert handoff.main(["--pr", "9"]) == 2
     assert "cannot ask the platform" in capsys.readouterr().err
+
+
+def test_an_answer_without_a_title_is_no_verdict(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Replayed 2026-12-27 from the 0.10.0 bundle (the set's VG-26): an issue the platform
+    returned without `title` raised `KeyError` out of `problems()`, which was called after
+    the `try` written for exactly this class of answer. Exit 2, the sentence that names the
+    field, the same road as an answer that is not JSON."""
+    monkeypatch.setattr(handoff, "closing_issues", lambda _pr: [{"number": 7}])
+    monkeypatch.setattr(handoff, "labels_of", lambda _n: {handoff.LABEL})
+    assert handoff.main(["--pr", "1", "--body", ""]) == 2
+    assert "cannot read the platform's answer: KeyError: 'title'" in capsys.readouterr().err

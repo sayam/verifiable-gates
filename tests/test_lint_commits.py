@@ -203,11 +203,11 @@ def test_a_multiline_body_stays_one_commit() -> None:
     CI checkout has no `HEAD~1` and a test that assumes one is green locally and
     red in CI.
     """
-    sep, field = lint_commits.RECORD_SEP, lint_commits.FIELD_SEP
+    field = lint_commits.FIELD_SEP
     out = (
-        f"aaaaaaaaaaaa{field}feat: base{field}Signed-off-by: A B <a@b.co>\n{sep}"
+        f"aaaaaaaaaaaa{field}feat: base{field}Signed-off-by: A B <a@b.co>\n{field}\n"
         f"bbbbbbbbbbbb{field}feat: several paragraphs{field}"
-        f"First.\n\nSecond.\n\nSigned-off-by: A B <a@b.co>\n{sep}"
+        f"First.\n\nSecond.\n\nSigned-off-by: A B <a@b.co>\n{field}\n"
     )
 
     rows = lint_commits.parse_log(out)
@@ -220,10 +220,27 @@ def test_a_multiline_body_stays_one_commit() -> None:
 
 
 def test_the_format_string_and_the_separators_agree() -> None:
-    """Two copies of one fact — the test is what stops them drifting apart."""
+    """Two copies of one fact — the test is what stops them drifting apart. One
+    separator, NUL, the one byte a commit message cannot hold: a record separator of its
+    own (U+001E) was a byte a body *can* hold, and one did (the set's VG-A2, replayed
+    2026-12-27) — the record broke and the reader raised instead of reading."""
     assert lint_commits.FIELD_SEP.encode().hex() == "00"
-    assert lint_commits.RECORD_SEP.encode().hex() == "1e"
-    assert lint_commits.LOG_FORMAT == "%H%x00%s%x00%b%x1e"
+    assert not hasattr(lint_commits, "RECORD_SEP"), "every separator is the one NUL"
+    assert lint_commits.LOG_FORMAT == "%H%x00%s%x00%b%x00"
+
+
+def test_a_log_that_does_not_come_back_in_threes_is_unreadable_not_a_verdict() -> None:
+    """The shape the reader relies on, said out loud when it is not there: a field count
+    that is not a multiple of three is history nobody can read, the answer `main` turns
+    into exit 2 — never a guess at which field was which."""
+    with pytest.raises(RuntimeError, match="did not come back in threes"):
+        lint_commits.parse_log("aaaaaaaaaaaa\x00feat: half a record\x00")
+    assert lint_commits.parse_log("") == []
+    # git ends the output with a newline, so the last field is that newline alone and
+    # is dropped; a caller that hands the record in without it loses nothing.
+    assert lint_commits.parse_log("aaaaaaaaaaaa\x00feat: whole\x00a body") == [
+        ("aaaaaaaaa", "feat: whole", "a body")
+    ]
 
 
 # ---------------------------------------------------------------- the two modes
@@ -660,3 +677,33 @@ def test_a_range_git_will_not_resolve_is_not_a_verdict(
     traceback and exit 1 — a reading of commits nobody had read."""
     assert lint_commits.main(["--range", "no-such-ref-here..HEAD"]) == 2
     assert "unknown revision" in capsys.readouterr().err
+
+
+def test_the_hook_mode_refuses_an_empty_message_file_with_a_sentence(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Replayed 2026-12-27 from the 0.10.0 bundle (the set's VG-08): an empty
+    `--msg-file` was `IndexError: list index out of range`, exit 1 — the code that means
+    the message is wrong, out of a reader that had read no message. A file with no line
+    holds nothing to hold to a shape; git refuses the commit itself. Exit 2, said."""
+    path = tmp_path / "COMMIT_EDITMSG"
+    path.write_text("", encoding="utf-8")
+    assert run(monkeypatch, ["--msg-file", str(path)]) == 2
+    err = capsys.readouterr().err
+    assert "cannot check the message file" in err, err
+    assert "empty" in err, err
+
+
+def test_a_record_separator_byte_inside_a_body_stays_one_commit(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Replayed 2026-12-27 (the set's VG-A2, `probes/probe_lint_range.py`): one U+001E in a
+    body split the record the reader was built on, `ValueError: not enough values to
+    unpack`, exit 1. The control — the same commit without the byte — is the test above
+    this file already has; here the byte is in, and the commit is read once and passes."""
+    base = a_repo(
+        tmp_path, "fix: holds a separator\n\nsee \x1e here\n\nSigned-off-by: A B <a@b.co>"
+    )
+    monkeypatch.chdir(tmp_path)
+    assert run(monkeypatch, ["--range", f"{base}..HEAD"]) == 0
+    assert "passes" in capsys.readouterr().out

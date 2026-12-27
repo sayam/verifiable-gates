@@ -144,15 +144,32 @@ def _is_manifest(raw: object) -> TypeGuard[dict[str, Any]]:
 
     The key being *present* was the whole check, and `scan_entries` calls
     `manifest["gates"].items()` on the next line — a manifest whose `gates` is a list got
-    past here and died one function later (self-audit round 18, 2026-09-02).
+    past here and died one function later (self-audit round 18, 2026-09-02). Then the
+    entries: a gate whose entry is `null` got past the object check and died on
+    `entry.get`, exit 1 after the *not the one that was installed* banner (replayed from
+    the 0.10.0 bundle, 2026-12-27). `_entries_that_are_not_objects` names the gate.
     """
-    return isinstance(raw, dict) and isinstance(raw.get("gates"), dict)
+    return (
+        isinstance(raw, dict)
+        and isinstance(raw.get("gates"), dict)
+        and not _entries_that_are_not_objects(raw["gates"])
+    )
+
+
+def _entries_that_are_not_objects(gates: dict[str, Any]) -> list[str]:
+    return [gid for gid, entry in gates.items() if not isinstance(entry, dict)]
 
 
 def load_manifest(path: pathlib.Path) -> dict[str, Any]:
     raw = json.loads(path.read_text(encoding="utf-8"))
     if not _is_manifest(raw):
-        message = f"{path}: not a manifest — no 'gates' object"
+        wrong = (
+            _entries_that_are_not_objects(raw["gates"])
+            if isinstance(raw, dict) and isinstance(raw.get("gates"), dict)
+            else []
+        )
+        why = f"gate {wrong[0]!r} is not an object" if wrong else "no 'gates' object"
+        message = f"{path}: not a manifest — {why}"
         raise ValueError(message)
     return raw
 
