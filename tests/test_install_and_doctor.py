@@ -230,6 +230,15 @@ def test_a_scan_that_says_nothing_and_exits_zero_is_a_pass(
             "reads": "nothing",
         }
     manifest_path.write_text(json.dumps(manifest), encoding="utf-8")
+    # A scan the overlay runs and the index does not carry is itself a finding of
+    # `gates-registry-total` (2026-12-27), so the two planted scans get their rows.
+    registry = project / "gates.yaml"
+    rows = "".join(
+        f"  - id: {gid}\n    title: {gid}\n    kind: job\n    severity: blocking\n"
+        "    enforced_by: {job: scans}\n"
+        for gid in ("a-scan-that-says-nothing", "a-scan-that-could-not-look")
+    )
+    registry.write_text(registry.read_text(encoding="utf-8") + rows, encoding="utf-8")
     checks = project / "tools" / "checks"
     _as_installed(
         project, manifest_path, checks / "scan_says_nothing.py", checks / "scan_says_na.py"
