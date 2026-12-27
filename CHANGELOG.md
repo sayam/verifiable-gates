@@ -43,6 +43,17 @@ Notable changes to this project. The format follows
 
 ### Changed
 
+- **The skill's trigger is bound to a project that has the bundle.** The `description` of
+  `skills/verifiable-gates/SKILL.md` — the one text an agent reads to decide whether to load the
+  skill — bound only its first clause to a project with `tools/gates_doctor.py`; read literally,
+  its third clause loaded the 188-line front page for any Dockerfile, template or workflow edit in
+  any project on a machine where the plugin is installed (found by the owner on the installed
+  0.10.0 copy, 2026-12-27). Every clause now names such a project; outside one, the skill loads
+  only when asked by name for the verifiable-gates rules or for which of them bind a repository,
+  which is the use the Skills CLI pipe exists for. Reading the sheets still needs nothing
+  (`compatibility` is unchanged). The source is `preambles/skill.md`; the front page is a render
+  of it; the decision is `DECISIONS.md` `the-skill-fires-where-the-bundle-is`.
+
 - **Six decisions re-decided on their clock.** `xenon-floor-at-reality`, `interrogate-at-84`,
   `merge-switches-unreadable-by-the-token`, `doctor-all-na-exits-zero`, `harness-all-skip-exits-zero`
   and `dependabot-runs-nowhere-here` carried `revisit 2026-11-30`; the date passed on 2026-12-01 and

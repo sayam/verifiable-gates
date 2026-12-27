@@ -188,6 +188,7 @@ HELD = {
     # 2026-09-07: a finding's shape is what the scanner decided, not the text on the
     # line it names; the two differ where the value was written somewhere else.
     "a-finding-prints-what-was-decided": "2027-02-28",
+    "the-skill-fires-where-the-bundle-is": "",
 }
 
 # The rows whose `expires when` is `Never` — an expiry rewritten to "Never" was
