@@ -8,6 +8,22 @@ Notable changes to this project. The format follows
 
 ### Fixed
 
+- **A gate keeps its name and loses its teeth in three more ways the registry scanner now
+  reads.** Each replayed from the 0.10.0 bundle on a synthetic tree (2026-12-27) and
+  reproduced here before a line changed. The step a `kind: step` row names carrying
+  `if: false` passed — the step-level read knew `continue-on-error` alone, and `if: false`
+  was read at the job level only; a step that never starts cannot fail, and is said so. A
+  `kind: job` row whose job's every `run:` step carries one of those two passed — the
+  starting workflow's one `run:` step, the doctor, under `continue-on-error: true` left
+  the gate green; such a job can fail only on the actions around what it runs, and the
+  finding says how many `run:` steps it read and what each carried (`uses:` steps are not
+  judged — an action may be the gate itself — and a job with one step that cannot fail
+  beside one that can is left alone). And a `kind: test` row was held to *a file that
+  exists*, so a row naming `README.md` passed: it is held to what the harness runs, a file
+  pytest collects, by the one predicate the partition already read. Two controls written
+  first, one test per input in `tests/test_registry_scan.py`, each proved by reverting its
+  guard alone.
+
 - **The two pinning gates no longer pass on the way a step or a flag is written.** Four
   spellings the platform and pip accept were read as something else: a step written as a flow
   mapping (`- {uses: x@v1}`, `- {run: pip install x}`) was not counted as a step, so two of them

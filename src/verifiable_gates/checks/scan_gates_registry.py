@@ -155,6 +155,15 @@ def _is_file(path: pathlib.Path) -> bool:
         raise _UnreadableError(f"{_shown(path)}: {problem.strerror}") from problem
 
 
+def _collected(name: str) -> bool:
+    """Whether pytest collects this file by default: `test_*.py` or `*_test.py`, in any
+    directory. One predicate, read twice — by the partition, and by the forward check on a
+    `kind: test` row, which held a row to *a file that exists* and so to any file: a row
+    naming `README.md` passed (replayed from the 0.10.0 bundle, 2026-12-27)."""
+    base = name.rsplit("/", 1)[-1]
+    return base.endswith(".py") and (base.startswith("test_") or base.endswith("_test.py"))
+
+
 def _uncomment(line: str) -> str:
     """Strip a trailing comment without touching a `#` inside quotes."""
     quote = None
@@ -401,8 +410,12 @@ def _toothless(workflow: dict[str, Any], job: dict[str, Any]) -> str:
     reader and this scanner green (self-audit round 3, 2026-09-01).
 
     A `kind: step` gate is judged the same way one level down, under the key
-    `job:step`: the step it names carrying `continue-on-error: true` takes the teeth
-    from that gate while the job around it keeps its own.
+    `job:step`: the step it names carrying `continue-on-error: true` or `if: false`
+    takes the teeth from that gate while the job around it keeps its own. And a job
+    whose every `run:` step carries one of those two can fail only on the actions
+    around what it runs — the starting workflow's one `run:` step, the doctor, under
+    `continue-on-error: true` left the job gate green (replayed from the 0.10.0 bundle,
+    2026-12-27). `uses:` steps are not judged: an action may be the gate itself.
 
     Only the unambiguous shapes are judged: a `workflow_dispatch`-only or
     `schedule`-only workflow is a deliberate choice this repository makes itself, for
@@ -437,17 +450,38 @@ def _read_workflow(path: pathlib.Path, root: pathlib.Path) -> tuple[dict[str, An
     return workflow, ""
 
 
+def _step_toothless(step: dict[str, Any]) -> str:
+    """Why this step cannot fail the run — empty while it can. The two step-level
+    shapes of the job-level pair: `if: false` never starts it, `continue-on-error: true`
+    lets it fail while the run stays green."""
+    if step.get("if") is False:
+        return "is `if: false`, so it never runs"
+    if step.get("continue-on-error") is True:
+        return "is `continue-on-error: true`, so it cannot fail"
+    return ""
+
+
 def _teeth(workflow: dict[str, Any], name: str, job: object, steps: list[object]) -> dict[str, str]:
     """What cannot fail here: the job itself, and any step a step gate could name."""
     found: dict[str, str] = {}
     why = _toothless(workflow, job) if isinstance(job, dict) else ""
     if why:
         found[name] = why
+    runs: list[str] = []
     for step in steps:
-        if isinstance(step, dict) and step.get("continue-on-error") is True:
-            found[f"{name}:{step.get('name')}"] = (
-                "the step it names is `continue-on-error: true`, so it cannot fail"
-            )
+        if not isinstance(step, dict):
+            continue
+        reason = _step_toothless(step)
+        if reason:
+            found[f"{name}:{step.get('name')}"] = f"the step it names {reason}"
+        if "run" in step:
+            runs.append(reason)
+    if not why and runs and all(runs):
+        shapes = " or ".join(sorted({r.split(",")[0].removeprefix("is ") for r in runs}))
+        found[name] = (
+            f"every `run:` step of the job ({len(runs)}) is {shapes}, so nothing it runs can"
+            " fail the run"
+        )
     return found
 
 
@@ -539,6 +573,12 @@ def _forward(
                 findings.append(f"{gid}: kind 'test' must list test files")
             else:
                 findings += [
+                    f"{gid}: {name} is not a file pytest collects (test_*.py or *_test.py)"
+                    " — a kind: test row names what the harness runs"
+                    for name in files
+                    if not _collected(str(name))
+                ]
+                findings += [
                     f"{gid}: no such file {name}"
                     for name in files
                     if not _is_file(root / str(name))
@@ -575,8 +615,7 @@ def _partition(
     on_disk = {
         _shown(path.relative_to(root).as_posix())
         for path in _walk(tests_dir)
-        if path.suffix == ".py"
-        and (path.name.startswith("test_") or path.name.endswith("_test.py"))
+        if _collected(path.name)
     }
     findings = [
         f"no gate claims this test file: {name} — add a row to {index} with kind: test and"
