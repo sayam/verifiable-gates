@@ -182,23 +182,33 @@ def check_trailers(message: str) -> list[str]:
     return trailers + footers
 
 
-# Separators for `git log --format`. **A commit body may contain newlines**, so a
-# line-based separator silently splits one commit into several. These are kept as
-# constants beside the format string handed to git, so the two cannot drift; a
+# The separator for `git log --format`. **A commit body may contain newlines**, so a
+# line-based separator silently splits one commit into several — and it may contain any
+# byte but NUL, so a record separator of its own (U+001E, until 2026-12-27) was a byte a
+# body could hold, and one did: the record broke and the reader raised `ValueError`, exit
+# 1, over a history it had not read (replayed from the 0.10.0 bundle). One separator,
+# the byte git cannot store in a message, and the reader counts fields in threes. The
+# constant is kept beside the format string handed to git, so the two cannot drift; a
 # test compares them.
-RECORD_SEP = "\x1e"
 FIELD_SEP = "\x00"
-LOG_FORMAT = "%H%x00%s%x00%b%x1e"
+LOG_FORMAT = "%H%x00%s%x00%b%x00"
 
 
 def parse_log(out: str) -> list[tuple[str, str, str]]:
-    """Turn `git log --format=LOG_FORMAT` output into (short sha, subject, body)."""
-    return [
-        (sha[:9], subject, body)
-        for chunk in out.split(RECORD_SEP)
-        if chunk.strip()
-        for sha, subject, body in [chunk.strip("\n").split(FIELD_SEP, 2)]
-    ]
+    """Turn `git log --format=LOG_FORMAT` output into (short sha, subject, body).
+
+    git ends each record with a newline after the format, so a sha field arrives with
+    one in front and the last field of the output is that newline alone. A field count
+    that is not a multiple of three is history nobody can read, said as such rather than
+    guessed at.
+    """
+    fields = [field.strip("\n") for field in out.split(FIELD_SEP)]
+    if not fields[-1]:
+        fields.pop()
+    if len(fields) % 3:
+        message = f"the log did not come back in threes ({len(fields)} fields) — nothing was read"
+        raise RuntimeError(message)
+    return [(fields[at][:9], fields[at + 1], fields[at + 2]) for at in range(0, len(fields), 3)]
 
 
 def commits_in_range(rev_range: str) -> list[tuple[str, str, str]]:
@@ -281,7 +291,17 @@ def main(argv: list[str] | None = None) -> int:
         except OSError as unreadable:
             print(f"cannot read the message file: {args.msg_file}: {unreadable}", file=sys.stderr)
             return 2
-        title = message.splitlines()[0]
+        lines = message.splitlines()
+        if not lines:
+            # A file with no line holds nothing to hold to a shape — and git refuses the
+            # commit itself. `splitlines()[0]` was an `IndexError`, exit 1, the code that
+            # means the message is wrong (replayed from the 0.10.0 bundle, 2026-12-27).
+            print(
+                f"cannot check the message file: {args.msg_file} is empty — no subject line",
+                file=sys.stderr,
+            )
+            return 2
+        title = lines[0]
         failures.extend((None, title, problem) for problem in check_title(title))
         failures.extend((None, title, problem) for problem in check_sign_off(message))
         failures.extend((None, title, problem) for problem in check_trailers(message))

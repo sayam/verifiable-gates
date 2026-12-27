@@ -41,6 +41,23 @@ Notable changes to this project. The format follows
   tests planted a scan or a second manifest without telling the record and now do, which is
   what the installer does.
 
+- **Five inputs that ended in a traceback now end in an answer.** The contract is 0 clean ·
+  1 findings · 2 could not answer, and each of these was a *could not answer* reported as
+  findings through an unhandled exception — every one replayed from the 0.10.0 bundle on a
+  synthetic tree (2026-12-27) and reproduced here before a line changed. A `gates.yaml` row
+  without `kind` was reported as a finding and then walked as a gate, `KeyError` in the forward
+  pass: it is said and not walked, exit 1 with the finding. An empty `--msg-file` was an
+  `IndexError`: it is *cannot check the message file: … is empty — no subject line*, exit 2. An
+  overlay whose gate entry is `null` passed the manifest check, which read the top shape only,
+  and died on `entry.get` after the unheld banner: *cannot read the manifest — gate 'test' is not
+  an object*, exit 2. An issue the platform returned without `title` raised `KeyError` out of
+  `problems()`, called after the `except` written for that class: the call is inside it, exit 2
+  with the field named. And a commit body holding U+001E, the record separator `--range` fed to
+  `git log`, broke the record and raised `ValueError`: the log is now separated by NUL alone — the
+  one byte a commit message cannot hold — and read in threes, with a count that is not a multiple
+  of three said as unreadable history, exit 2. One test per input in the file that holds its tool,
+  each proved by reverting its guard alone.
+
 ### Changed
 
 - **The skill's trigger is bound to a project that has the bundle.** The `description` of

@@ -503,7 +503,11 @@ def _gate_findings(gates: list[object]) -> tuple[list[str], list[dict[str, Any]]
         if not gate.get("title"):
             findings.append(f"{gid}: no title")
         if gate.get("kind") not in KINDS:
+            # Said and not walked: the forward pass reads `gate["kind"]`, and a row that
+            # reached it without one was a `KeyError` out of a scan that had already
+            # reported the row (replayed from the 0.10.0 bundle, 2026-12-27).
             findings.append(f"{gid}: kind {gate.get('kind')!r} is not one of {sorted(KINDS)}")
+            continue
         if not isinstance(gate.get("enforced_by"), dict) or not gate["enforced_by"].get("job"):
             findings.append(f"{gid}: enforced_by must name the job that enforces this rule")
             continue
