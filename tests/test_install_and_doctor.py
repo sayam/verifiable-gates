@@ -230,7 +230,10 @@ def test_a_scan_that_says_nothing_and_exits_zero_is_a_pass(
             "reads": "nothing",
         }
     manifest_path.write_text(json.dumps(manifest), encoding="utf-8")
-    _as_installed(project, manifest_path)
+    checks = project / "tools" / "checks"
+    _as_installed(
+        project, manifest_path, checks / "scan_says_nothing.py", checks / "scan_says_na.py"
+    )
 
     done = run_doctor(project)
 
@@ -440,9 +443,12 @@ def test_a_manifest_with_no_scan_gate_is_no_verdict(
     subjects (bypass case B13, 2026-09-08, against the v0.9.0 wheel). A run that ran no scan
     checked nothing: exit 2, said last. A manifest of suites alone is the same run: the
     suites are counted as waiting, and nothing here decided anything. Both manifests sit
-    beside the installed one, so the bundle's home is the project and its record holds."""
+    beside the installed one and the record is told about each, so the bundle's home is
+    the project and its record holds — since F-0034 a manifest the record does not name
+    is a complaint of its own, and not the one this test is about."""
     empty = installed / "tools" / "empty-manifest.json"
     empty.write_text(json.dumps({"gates": {}}), encoding="utf-8")
+    _as_installed(installed, empty)
     done = run_doctor(installed, "--manifest", str(empty))
     assert done.returncode == 2, done.stdout + done.stderr
     assert done.stdout.rstrip().endswith(gates_doctor.NOTHING_RAN), done.stdout
@@ -452,6 +458,7 @@ def test_a_manifest_with_no_scan_gate_is_no_verdict(
     suites.write_text(
         json.dumps({"gates": {"a-suite": {"kind": "suite", "title": "theirs"}}}), encoding="utf-8"
     )
+    _as_installed(installed, suites)
     done = run_doctor(installed, "--manifest", str(suites))
     assert done.returncode == 2, done.stdout
     assert "waiting on this project's own tests: 1 gates" in done.stdout
@@ -2577,12 +2584,15 @@ def _sarif_after(project: pathlib.Path, *args: str) -> tuple[int, dict[str, Any]
     return done.returncode, json.loads(out.read_text(encoding="utf-8")), done.stdout
 
 
-def _as_installed(project: pathlib.Path, path: pathlib.Path) -> None:
-    """Tell the record about `path` as it is now, so the bundle is still the one installed."""
+def _as_installed(project: pathlib.Path, *paths: pathlib.Path) -> None:
+    """Tell the record about each path as it is now, so the bundle is still the one
+    installed — a file the record did not know, scan or manifest, is one the doctor
+    vouches for nothing about (F-0034, 2026-12-27)."""
     record = project / "tools" / "installed.json"
     written = json.loads(record.read_text(encoding="utf-8"))
-    name = next(k for k in written["files"] if k.endswith(path.name))
-    written["files"][name] = hashlib.sha256(path.read_bytes()).hexdigest()
+    for path in paths:
+        name = path.relative_to(project).as_posix()
+        written["files"][name] = hashlib.sha256(path.read_bytes()).hexdigest()
     record.write_text(json.dumps(written, indent=2), encoding="utf-8")
 
 
@@ -4763,3 +4773,192 @@ def test_a_run_the_record_does_not_vouch_for_says_so_where_github_keeps_it(
     assert uri == "tools/checks/scan_entrypoint_debug.py", "located on the file the record names"
     (rule,) = [r for r in run["tool"]["driver"]["rules"] if r["id"] == gates_doctor.UNHELD]
     assert "not the one that was installed" in rule["shortDescription"]["text"]
+
+
+# ---- what the doctor vouches for, replayed from the 0.10.0 bundle (F-0034, 2026-12-27) ----
+
+
+def _adr_with_a_record_off_the_index(project: pathlib.Path) -> None:
+    """Two records under `docs/adr`, an index that lists one: the ADR finding that names
+    no file the tree has (`missing from the index: 0002-second.md` is a bare name)."""
+    adr = project / "docs" / "adr"
+    adr.mkdir(parents=True)
+    (adr / "README.md").write_text(
+        "# ADRs\n\n| # | title |\n|---|---|\n| [0001](0001-first.md) | first |\n", encoding="utf-8"
+    )
+    (adr / "0001-first.md").write_text("# 0001. First\n", encoding="utf-8")
+    (adr / "0002-second.md").write_text("# 0002. Second\n", encoding="utf-8")
+
+
+def _record_and_manifest(project: pathlib.Path) -> tuple[dict[str, Any], dict[str, Any]]:
+    record = json.loads((project / "tools" / "installed.json").read_text(encoding="utf-8"))
+    manifest = json.loads((project / "tools" / "overlay.json").read_text(encoding="utf-8"))
+    return record, manifest
+
+
+def test_a_fresh_record_names_the_doctor_the_manifest_and_every_scan(
+    installed: pathlib.Path,
+) -> None:
+    """The control for the emptied record: what the installer writes names the three
+    kinds of file the doctor's answer rests on, and all three modes are clean off it."""
+    record, manifest = _record_and_manifest(installed)
+    named = set(record["files"])
+    assert {"tools/gates_doctor.py", "tools/overlay.json"} <= named, sorted(named)
+    scans = {f"tools/{script}" for _, script in gates_doctor.scan_entries(manifest)}
+    assert scans, "the manifest lists scans"
+    assert scans <= named, sorted(scans - named)
+    assert run_doctor(installed, "--installed").returncode == 0
+    assert run_doctor(installed, "--rules").returncode == 0
+    assert run_doctor(installed).returncode == 0
+
+
+def test_an_emptied_record_vouches_for_nothing_and_every_mode_says_so(
+    installed: pathlib.Path,
+) -> None:
+    """Replayed 2026-12-27 from the 0.10.0 bundle (the set's VG-09): `tools/installed.json`
+    rewritten to `{"files": {}}`, `scan_adr_index.py` replaced by one comment line, a record
+    missing from the index — exit 0, `[ pass] adr-index-complete`, and `--installed` said
+    *installed: 9 gates … every scan runs*. The record was held file by file, and an empty
+    record has no file to fail; a comment compiles. A record that does not name the doctor,
+    the manifest that was read and every scan the manifest lists was not written by the
+    installer, and nothing it says is vouched for — the same answer as an edited scanner."""
+    _adr_with_a_record_off_the_index(installed)
+    assert run_doctor(installed).returncode == 1, "the control: the ADR finding is red"
+    scanner = installed / "tools" / "checks" / "scan_adr_index.py"
+    scanner.write_text("# missing program\n", encoding="utf-8")
+    (installed / "tools" / "installed.json").write_text('{"files": {}}', encoding="utf-8")
+
+    done = run_doctor(installed)
+    assert done.returncode == 2, done.stdout
+    assert done.stdout.startswith("** the bundle under "), done.stdout
+    said = done.stdout.splitlines()[1]
+    assert "tools/installed.json does not name" in said, said
+    for name in ("tools/gates_doctor.py", "tools/overlay.json", "tools/checks/scan_adr_index.py"):
+        assert name in said, (name, said)
+    assert done.stdout.rstrip().endswith(gates_doctor.NO_VERDICT), done.stdout
+
+    asked = run_doctor(installed, "--installed")
+    assert asked.returncode == 1, asked.stdout
+    assert "every scan runs" not in asked.stdout
+    assert "tools/installed.json does not name" in asked.stdout, asked.stdout
+
+    rules = run_doctor(installed, "--rules")
+    assert rules.returncode == 2, rules.stdout
+    assert "rule:" not in rules.stdout, rules.stdout
+    assert "tools/installed.json does not name" in rules.stderr, rules.stderr
+
+
+@pytest.mark.parametrize(
+    "dropped", ["tools/gates_doctor.py", "tools/overlay.json", "tools/checks/scan_adr_index.py"]
+)
+def test_a_record_missing_one_name_the_answer_rests_on_names_it(
+    installed: pathlib.Path, dropped: str
+) -> None:
+    """One key removed from an otherwise true record — the doctor, the manifest, one scan —
+    and the sentence names exactly that file; every other file the installer wrote is still
+    held, so `tools/preflight.py` dropped is not this finding (the control)."""
+    record_path = installed / "tools" / "installed.json"
+    record, manifest = _record_and_manifest(installed)
+    manifest_path = installed / "tools" / "overlay.json"
+    assert gates_doctor.check_installed_record(installed, manifest_path, manifest) == []
+
+    control = dict(record["files"])
+    del control["tools/preflight.py"]
+    record_path.write_text(json.dumps({**record, "files": control}), encoding="utf-8")
+    assert gates_doctor.check_installed_record(installed, manifest_path, manifest) == []
+
+    files = dict(record["files"])
+    del files[dropped]
+    record_path.write_text(json.dumps({**record, "files": files}), encoding="utf-8")
+    said = gates_doctor.check_installed_record(installed, manifest_path, manifest)
+    assert len(said) == 1, said
+    assert said[0].startswith(f"tools/installed.json does not name {dropped} — "), said[0]
+    assert "re-run the installer" in said[0], said[0]
+
+
+def test_a_manifest_the_record_does_not_name_is_refused_like_an_edited_one(
+    installed: pathlib.Path,
+) -> None:
+    """Replayed 2026-12-27 from the 0.10.0 bundle (the set's VG-42): `--manifest
+    tools/other-overlay.json --rules` printed `rule: Alternate title from a different file`,
+    exit 0. The record was held to the files it names, and the manifest actually read was
+    not one of them — a second file beside `overlay.json` is the edit the record check was
+    built for, by another road. The manifest the installer wrote, named by hand, stays
+    clean (the control)."""
+    tools = installed / "tools"
+    loaded = json.loads((tools / "overlay.json").read_text(encoding="utf-8"))
+    loaded["gates"]["adr-index-complete"]["title"] = "Alternate title from a different file"
+    other = tools / "other-overlay.json"
+    other.write_text(json.dumps(loaded), encoding="utf-8")
+
+    control = run_doctor(installed, "--manifest", str(tools / "overlay.json"), "--rules")
+    assert control.returncode == 0, control.stderr
+    assert "rule:" in control.stdout
+
+    rules = run_doctor(installed, "--manifest", str(other), "--rules")
+    assert rules.returncode == 2, rules.stdout
+    assert "Alternate title" not in rules.stdout, rules.stdout
+    assert "tools/installed.json does not name tools/other-overlay.json" in rules.stderr, (
+        rules.stderr
+    )
+
+    done = run_doctor(installed, "--manifest", str(other))
+    assert done.returncode == 2, done.stdout
+    assert done.stdout.startswith("** the bundle under "), done.stdout
+    assert "tools/other-overlay.json" in done.stdout.splitlines()[1], done.stdout
+    assert "Alternate title" not in done.stdout
+
+    asked = run_doctor(installed, "--manifest", str(other), "--installed")
+    assert asked.returncode == 1, asked.stdout
+    assert "tools/other-overlay.json" in asked.stdout, asked.stdout
+
+
+def test_a_scoped_waiver_does_not_reach_a_finding_that_names_no_file(
+    installed: pathlib.Path, tmp_path: pathlib.Path
+) -> None:
+    """Replayed 2026-12-27 from the 0.10.0 bundle (the set's VG-14): a waiver
+    `{gate: adr-index-complete, scope: scaffold.json}` excused a finding that names no file
+    the tree has — `[waived] adr-index-complete — 1 finding under the waiver`. The finding
+    was placed by the SARIF location fallback, `scaffold.json`, the file every result lands
+    on when nothing better is named (so code scanning accepts the file), and the scope was
+    matched on that. A scope is a file in the project; a finding that names none is covered
+    only by a waiver that names none (the control). The SARIF still lands the result on
+    `scaffold.json` — the location is for a reader, the scope is a decision."""
+    _adr_with_a_record_off_the_index(installed)
+    waiver: dict[str, object] = {
+        "gate": "adr-index-complete",
+        "reason": "review",
+        "until": "2999-12-31",
+        "decided_by": "the maintainer",
+    }
+    _scaffold_with(installed, waivers=[waiver])
+    control = run_doctor(installed)
+    assert control.returncode == 0, control.stdout
+    assert "[waived] adr-index-complete — 1 finding under the waiver" in control.stdout
+
+    _scaffold_with(installed, waivers=[{**waiver, "scope": "scaffold.json"}])
+    sarif = tmp_path / "run.sarif"
+    done = run_doctor(installed, "--sarif", str(sarif))
+    assert done.returncode == 1, done.stdout
+    assert "[found] adr-index-complete" in done.stdout, done.stdout
+    assert "[waived]" not in done.stdout, done.stdout
+    assert "adr-index-complete scaffold.json until 2999-12-31" in done.stdout, done.stdout
+    assert "excused nothing this run" in done.stdout, done.stdout
+    results = json.loads(sarif.read_text(encoding="utf-8"))["runs"][0]["results"]
+    [result] = [r for r in results if r["ruleId"] == "adr-index-complete"]
+    assert result["locations"][0]["physicalLocation"]["artifactLocation"]["uri"] == "scaffold.json"
+    assert "suppressions" not in result, result
+
+
+def test_in_process_a_scope_covers_no_finding_that_names_no_file() -> None:
+    """The same rule at the function, where coverage can see it: `covers` answers no for
+    a scoped waiver over a finding with no file, yes for the unscoped one, and yes for the
+    scoped one over the file it names. The split itself is held by the run above."""
+    scoped = gates_doctor.Waiver(
+        1, "adr-index-complete", "review", dt.date(2999, 12, 31), "the maintainer", "scaffold.json"
+    )
+    unscoped = scoped._replace(scope=None)
+    assert unscoped.covers("adr-index-complete", None)
+    assert scoped.covers("adr-index-complete", pathlib.Path("scaffold.json"))
+    assert not scoped.covers("adr-index-complete", None)
+    assert not scoped.covers("another-gate", pathlib.Path("scaffold.json"))

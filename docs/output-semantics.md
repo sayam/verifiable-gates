@@ -30,7 +30,7 @@ were run: could-not-check is not checked.
 | A path `scaffold.json` *names* and the project does not have | finding | A broken configuration is a defect, not an absence. |
 | A `scaffold.json` value of the wrong shape — a list where one path goes, a string where a list of names goes | finding, naming the key | Same: the configuration is broken, and the finding says where. |
 | A `scaffold.json` path that leads outside the project | finding, naming the key | Same. |
-| A finding a waiver covers — `waivers: [{gate, reason, until, decided_by, scope?}]` in `scaffold.json` | `[waived]`, and `waived: N findings under M waivers` on every run that declares one | Not silence: the count is printed on a green run too, a waiver that excused nothing is told so, and the SARIF keeps the result with the reason as its suppression. |
+| A finding a waiver covers — `waivers: [{gate, reason, until, decided_by, scope?}]` in `scaffold.json` | `[waived]`, and `waived: N findings under M waivers` on every run that declares one | Not silence: the count is printed on a green run too, a waiver that excused nothing is told so, and the SARIF keeps the result with the reason as its suppression. A `scope` reaches only a finding that names a file under it; a finding that names no file the tree has is covered by a waiver with no scope alone — the SARIF lands such a result on `scaffold.json` so a reader has somewhere to go, and that landing place is not a scope (replayed from the 0.10.0 bundle, 2026-12-27). |
 | A waiver past its `until`, or missing a field, naming a scan the bundle does not run, or a scope that leads outside | finding under the doctor's own `waivers`, and it excuses nothing | A waiver with no reason is `# noqa`; one with no `until` is permanent; one nobody signed is nobody's. The tool never learned to write any of those. |
 | A `scaffold.json` key no scanner reads — `templates_pth` for `templates_path` | finding, naming the nearest key the bundle does read | Every scanner would answer from its default while the project pointed elsewhere (measured 2026-09-05, round 23). |
 | A `Dockerfile*` the project has but never named in `scaffold.json`, and that git does not ignore | finding | Not "no Dockerfile": the file is there and unjudged. One the project ignores is not its own (`DECISIONS.md` `the-sweep-asks-git-what-is-not-yours`). |
@@ -44,7 +44,7 @@ were run: could-not-check is not checked.
 | A directory the scanner cannot walk — closed to it | `[error]` | A directory closed to the scanner is *not* the answer a directory that is not there gets, which stays `NA`. |
 | A fresh install | `pass` for `gates-registry-total` only; `NA` for the two pinning checkers | The shipped index has to be true about itself. The starting workflow the installer wrote is the bundle's own file until a line of it changes — a green on that file says nothing about the project. |
 | A gate whose job cannot turn the build red — a workflow with no trigger, `if: false`, or `continue-on-error: true` | finding from `gates-registry-total` | A row nothing can fail is a row and nothing else. Each finding names the file to open and the row to add or change, so the first line a stranger reads points at the second. |
-| The installed record does not vouch for the bundle — a scanner edited or gone, `tools/installed.json` unreadable or missing | the scans still run and print; the run is **no verdict**, said above the first gate line and below the last, **exit 2** | Could-not-check is not checked. The check ran on every plain run and reached only the `rule:` line under a `[found]`, so a scanner replaced with `sys.exit(0)` on a tree with nothing else wrong was `[ pass]` at exit 0 with the edit said nowhere (measured 2026-09-08 against the v0.9.0 wheel). An edited *doctor* stays outside the tree's reach; what holds it is the copy in the package. |
+| The installed record does not vouch for the bundle — a scanner edited or gone, `tools/installed.json` unreadable or missing, a record that does not name the doctor, the manifest read and every scan the manifest lists, or a `--manifest` the record never named | the scans still run and print; the run is **no verdict**, said above the first gate line and below the last, **exit 2** | Could-not-check is not checked. The check ran on every plain run and reached only the `rule:` line under a `[found]`, so a scanner replaced with `sys.exit(0)` on a tree with nothing else wrong was `[ pass]` at exit 0 with the edit said nowhere (measured 2026-09-08 against the v0.9.0 wheel). An edited *doctor* stays outside the tree's reach; what holds it is the copy in the package. |
 
 ## A finding, as printed
 
@@ -95,8 +95,11 @@ refused — the finding line is a format people and other tools have read since 
 
 The bundle keeps a record of what it installed, `tools/installed.json`.
 `gates_doctor --installed` holds every file it wrote to the *contents* it wrote, not
-merely to being present — and writes nothing into the tree it checks, not even
-bytecode. An upgrade names what this version no longer ships and leaves it in place,
+merely to being present — and holds the record itself to naming what the answer rests
+on: the doctor, the manifest that was read and every scan the manifest lists, so a record
+emptied to `{"files": {}}` or a second manifest beside `overlay.json` vouches for nothing
+(replayed from the 0.10.0 bundle, 2026-12-27). Every mode asks both questions. It writes
+nothing into the tree it checks, not even bytecode. An upgrade names what this version no longer ships and leaves it in place,
 because a file in your repository is yours to remove.
 
 An install that stopped partway is read as one: the doctor leads with *the last install
