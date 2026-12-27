@@ -182,7 +182,11 @@ def _is_record_of_files(files: object) -> TypeGuard[dict[str, str]]:
     )
 
 
-def check_installed_record(root: pathlib.Path) -> list[str]:
+def check_installed_record(
+    root: pathlib.Path,
+    manifest_path: pathlib.Path | None = None,
+    manifest: dict[str, Any] | None = None,
+) -> list[str]:
     """What the installer wrote and is no longer what it wrote.
 
     "Arrived intact" was checked as *present and compiles*, so a scanner whose body had
@@ -190,6 +194,14 @@ def check_installed_record(root: pathlib.Path) -> list[str]:
     on a tree that violated it (self-audit round 4, 2026-09-01). The installer records a
     digest of every file it writes; a bundle installed before it did says so rather than
     claiming either answer.
+
+    Given the manifest that was read and its path, the record is also held to **name**
+    what the answer rests on — the doctor, that manifest, and every scan the manifest
+    lists (`_not_named`). Held file by file alone, a record rewritten to `{"files": {}}`
+    had no file to fail and vouched for a scanner replaced by one comment line, and
+    `--manifest` naming a second file beside `overlay.json` printed rules off a file the
+    record never mentioned (replayed from the 0.10.0 bundle, 2026-12-27). Every mode of
+    the doctor asks both questions.
 
     The boundary, written down because it is real: this catches an edited *scanner*,
     and cannot catch an edited *doctor* — a check that has been removed does not run.
@@ -252,6 +264,7 @@ def check_installed_record(root: pathlib.Path) -> list[str]:
             "the last install into this tree did not finish, so part of the bundle may "
             "still be the previous version — re-run the installer"
         )
+    found += _not_named(files | arriving, manifest_path, manifest)
     for name, recorded in sorted(files.items()):
         said = _held_to_the_record(root / name, name, recorded, arriving.get(name))
         if said is not None:
@@ -267,6 +280,47 @@ def check_installed_record(root: pathlib.Path) -> list[str]:
         )
         return [moved]
     return found
+
+
+def _not_named(
+    named: dict[str, str], manifest_path: pathlib.Path | None, manifest: dict[str, Any] | None
+) -> list[str]:
+    """The files the record must name for anything it says to count — the doctor, the
+    manifest that was read, and every scan it lists — in one sentence naming each one
+    it does not. Nothing when no manifest was given: then only the record's own shape
+    and digests were asked for.
+
+    The installer writes every name relative to the project, under the bundle's own
+    directory name (`tools/…`), so the names are built the same way and never resolved:
+    a manifest is read from the bundle it sits in, and the bundle's home is the tree the
+    record describes. An empty record names none of them; a second manifest beside
+    `overlay.json` is not named by a record the installer wrote; a comment where a scan
+    was is caught by the digest once the scan is named at all.
+    """
+    if manifest_path is None or manifest is None:
+        return []
+    bundle = manifest_path.parent
+    rests_on = [
+        bundle / DOCTOR_FILE,
+        manifest_path,
+        *(bundle / script for _, script in scan_entries(manifest)),
+    ]
+    missing = [
+        (pathlib.Path(bundle.name) / path.relative_to(bundle)).as_posix()
+        for path in rests_on
+        if (pathlib.Path(bundle.name) / path.relative_to(bundle)).as_posix() not in named
+    ]
+    if not missing:
+        return []
+    sentence = (
+        f"tools/installed.json does not name {', '.join(missing)} — the record is not the "
+        "one the installer wrote, so nothing it says is vouched for; re-run the installer"
+    )
+    return [sentence]
+
+
+DOCTOR_FILE = "gates_doctor.py"
+MANIFEST = "overlay.json"
 
 
 def _record_text(record: pathlib.Path) -> str | None:
@@ -306,10 +360,15 @@ def _held_to_the_record(
     return None
 
 
-def check_installed(root: pathlib.Path, manifest: dict[str, Any], bundle: pathlib.Path) -> int:
+def check_installed(
+    root: pathlib.Path,
+    manifest: dict[str, Any],
+    bundle: pathlib.Path,
+    manifest_path: pathlib.Path | None = None,
+) -> int:
     """Is everything here, runnable, and still what arrived? Says nothing about the
     project's own code."""
-    problems: list[str] = check_installed_record(root)
+    problems: list[str] = check_installed_record(root, manifest_path or bundle / MANIFEST, manifest)
     if not (root / "scaffold.json").is_file():
         problems.append("no scaffold.json — the install did not finish")
 
@@ -458,12 +517,22 @@ class Waiver(NamedTuple):
         """The sentence a suppressed SARIF result carries."""
         return f"{self.reason} (until {self.until.isoformat()}, decided by {self.decided_by})"
 
-    def covers(self, gid: str, path: pathlib.Path) -> bool:
-        """The whole gate when it names no scope; else that file, or anything under it."""
+    def covers(self, gid: str, path: pathlib.Path | None) -> bool:
+        """The whole gate when it names no scope; else that file, or anything under it.
+
+        A finding that names no file the tree has (`path` is None) is covered by no scope.
+        The SARIF lands such a result on `scaffold.json` so a reader has somewhere to go,
+        and a waiver scoped to `scaffold.json` was matched on that landing place and
+        excused the finding (replayed from the 0.10.0 bundle, 2026-12-27): a location is
+        for a reader, a scope is a decision about a file, and only a waiver that names no
+        file reaches a finding that names none.
+        """
         if gid != self.gate:
             return False
         if self.scope is None:
             return True
+        if path is None:
+            return False
         scope = self.scope.rstrip("/")
         where = path.as_posix()
         return where == scope or where.startswith(scope + "/")
@@ -575,13 +644,15 @@ def _excused(
     root: pathlib.Path, waivers: list[Waiver], gid: str, said: list[str]
 ) -> tuple[list[str], dict[Waiver, list[str]]]:
     """A scan's lines split into the ones still live and the ones a waiver covers, by
-    the file the SARIF would place each on — so a scope means the same thing in the
-    report and in the log."""
+    the file each one names — the same reading the SARIF location starts from, without
+    its last resort: a line that names no file the tree has is matched on no file."""
     live: list[str] = []
     excused: dict[Waiver, list[str]] = {}
     for line in said:
-        path, _region = _sarif_location(root, line.removeprefix(f"{gid}:").strip())
-        holder = next((w for w in waivers if w.covers(gid, path)), None)
+        named = _named_location(root, line.removeprefix(f"{gid}:").strip())
+        holder = next(
+            (w for w in waivers if w.covers(gid, None if named is None else named[0])), None
+        )
         if holder is None:
             live.append(line)
         else:
@@ -739,6 +810,7 @@ def run_scans(
     manifest: dict[str, Any],
     bundle: pathlib.Path,
     sarif: pathlib.Path | None = None,
+    manifest_path: pathlib.Path | None = None,
 ) -> int:
     """Run every scan, reporting each gate rather than stopping at the first finding.
 
@@ -767,7 +839,11 @@ def run_scans(
     # in a project's `tools/` is the record the installer wrote there, and that is the copy
     # somebody can edit.
     home = bundle.parent
-    unheld = check_installed_record(home) if _is_an_installation(bundle) else []
+    unheld = (
+        check_installed_record(home, manifest_path or bundle / MANIFEST, manifest)
+        if _is_an_installation(bundle)
+        else []
+    )
     if unheld:
         _say_unheld(home, unheld)
     waivers, failed, outcomes = _before_the_scans(root, manifest)
@@ -944,6 +1020,13 @@ def _sarif_location(root: pathlib.Path, text: str) -> tuple[pathlib.Path, dict[s
     result lands somewhere the tree has: the file the sentence names, or the configuration
     every scanner reads — the right place to start from when a finding names no file.
     """
+    return _named_location(root, text) or (LAST_RESORT, {})
+
+
+def _named_location(root: pathlib.Path, text: str) -> tuple[pathlib.Path, dict[str, int]] | None:
+    """The file a finding names, when the tree has it — the head path with its line, else
+    the first file the sentence names — and nothing when it names none a reader could open.
+    `_sarif_location` adds the last resort; `_excused` does not."""
     head = LOCATION.match(text)
     if head is not None:
         path = pathlib.Path(head.group("path"))
@@ -953,7 +1036,7 @@ def _sarif_location(root: pathlib.Path, text: str) -> tuple[pathlib.Path, dict[s
         candidate = pathlib.Path(token.strip("."))
         if ("/" in token or "." in token) and _inside_file(root, candidate):
             return candidate, {}
-    return LAST_RESORT, {}
+    return None
 
 
 UNANSWERED = "scan-did-not-answer"
@@ -1323,7 +1406,10 @@ def write_sarif(
 
 
 def rules_off_an_intact_bundle(
-    root: pathlib.Path, manifest: dict[str, Any], bundle: pathlib.Path
+    root: pathlib.Path,
+    manifest: dict[str, Any],
+    bundle: pathlib.Path,
+    manifest_path: pathlib.Path | None = None,
 ) -> int:
     """`--rules`, but only off a bundle that is still the one that was installed.
 
@@ -1348,7 +1434,7 @@ def rules_off_an_intact_bundle(
     manifest or scanner, and cannot catch an edited doctor — a check that has been removed
     does not run.
     """
-    unheld = check_installed_record(root)
+    unheld = check_installed_record(root, manifest_path or bundle / MANIFEST, manifest)
     if unheld:
         print(
             f"** not printing the rules: the bundle under {root} is not the one that was"
@@ -1502,9 +1588,7 @@ def main(argv: list[str] | None = None) -> int:
         parser.error("give the project once: either as the positional root or as --root, not both")
     root_arg = args.root_option if args.root is None else args.root
 
-    manifest_path = (
-        pathlib.Path(args.manifest).resolve() if args.manifest else here / "overlay.json"
-    )
+    manifest_path = pathlib.Path(args.manifest).resolve() if args.manifest else here / MANIFEST
     bundle = manifest_path.parent
     root = pathlib.Path(root_arg).resolve() if root_arg else bundle.parent
     try:
@@ -1516,12 +1600,13 @@ def main(argv: list[str] | None = None) -> int:
         return 2
 
     if args.installed:
-        return check_installed(root, manifest, bundle)
+        return check_installed(root, manifest, bundle, manifest_path)
     if args.rules:
-        return rules_off_an_intact_bundle(root, manifest, bundle)
+        return rules_off_an_intact_bundle(root, manifest, bundle, manifest_path)
     if args.working:
         return print_working(manifest, root)
-    return run_scans(root, manifest, bundle, pathlib.Path(args.sarif) if args.sarif else None)
+    sarif = pathlib.Path(args.sarif) if args.sarif else None
+    return run_scans(root, manifest, bundle, sarif, manifest_path)
 
 
 if __name__ == "__main__":

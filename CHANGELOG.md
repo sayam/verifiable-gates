@@ -23,6 +23,24 @@ Notable changes to this project. The format follows
   and its control in `tests/test_checks_behaviour.py`, proved by mutation one at a time. One
   spelling stays as it was: the glued `-r` on a fully hashed file is clean, as the spaced one is.
 
+- **What the doctor vouches for can no longer be widened from inside the tree.** Three roads
+  around the installed record, each replayed from the 0.10.0 bundle on a synthetic tree
+  (2026-12-27) and reproduced here before a line changed. `tools/installed.json` rewritten to
+  `{"files": {}}` had no file to fail, so a scanner replaced by one comment line was `[ pass]`
+  and `--installed` said *every scan runs*: the record is now also held to **name** what the
+  answer rests on — the doctor, the manifest that was read and every scan the manifest lists —
+  in every mode, and a record that does not is the edited-bundle answer, exit 2 with the names
+  said. `--manifest tools/other-overlay.json --rules` printed rules off a file the record never
+  mentioned, exit 0: a manifest the record does not name is refused the way an edited
+  `overlay.json` is, and the installed manifest named by hand stays clean. A waiver scoped to
+  `scaffold.json` excused a finding that names no file, because the SARIF's last-resort
+  location doubled as the scope it was matched on: a scope now reaches only a finding that
+  names a file under it, a finding that names none is covered by a waiver with no scope
+  alone, and the SARIF still lands it on `scaffold.json`. Held by six tests and their controls
+  in `tests/test_install_and_doctor.py`, proved by nine mutations one at a time; two older
+  tests planted a scan or a second manifest without telling the record and now do, which is
+  what the installer does.
+
 ### Changed
 
 - **Six decisions re-decided on their clock.** `xenon-floor-at-reality`, `interrogate-at-84`,

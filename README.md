@@ -81,7 +81,7 @@ ci-tools-hash-pinned: .github/workflows/lint.yml: pip install ruff
 | `[found]` | The checker looked and the rule is broken; the doctor exits 1.        | The build is unsafe in ways this checker does not read.    |
 | `NA`      | Nothing of the kind this checker reads is here; it says what it looked for. | The rule passed.                                     |
 | `[error]` | The checker could not answer: crash, timeout, undecodable or oversize file, unreadable directory, malformed `scaffold.json`. Its stderr is passed through; the doctor exits 1. | "Looked and found nothing." It is red without a verdict. |
-| `[waived]` | The checker found it and a waiver in `scaffold.json` covers it — gate, reason, `until`, `decided_by`, optional `scope`; the run exits 0 for it and prints what was excused. | The finding is gone. It is counted on every run, an expired waiver is a finding, and a waiver missing a field excuses nothing. |
+| `[waived]` | The checker found it and a waiver in `scaffold.json` covers it — gate, reason, `until`, `decided_by`, optional `scope` — a file or directory, which reaches only findings that name a file under it; the run exits 0 for it and prints what was excused. | The finding is gone. It is counted on every run, an expired waiver is a finding, and a waiver missing a field excuses nothing. |
 
 Two consequences to know before trusting a green:
 
@@ -91,9 +91,11 @@ Two consequences to know before trusting a green:
 - A path that `scaffold.json` names and the project does not have is a finding, not
   `NA`: a broken configuration is a defect, not an absence.
 - **A bundle the installed record does not vouch for is no verdict.** An edited or
-  missing scanner, or no `tools/installed.json`, is said above the first gate line and the
-  run exits 2 whatever the scans printed; `--installed` gives the whole account. An edited
-  doctor cannot be caught from inside the tree.
+  missing scanner, no `tools/installed.json`, a record that does not name the doctor, the
+  manifest read and every scan the manifest lists, or a `--manifest` the record never named,
+  is said above the first gate line and the run exits 2 whatever the scans printed;
+  `--installed` gives the whole account. An edited doctor cannot be caught from inside the
+  tree.
 - **Saying "not yet" goes through the record, not around it.** There is no `# noqa` here
   and no warn-only mode; a finding a project will not fix this week gets a waiver in
   `scaffold.json` (`waivers: [{gate, reason, until, decided_by, scope?}]`), which the
