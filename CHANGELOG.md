@@ -8,6 +8,22 @@ Notable changes to this project. The format follows
 
 ### Fixed
 
+- **`no-debug-entrypoint` judges every debug key of a mapping and reads an annotated
+  assignment.** Two literal constants, each replayed from the 0.10.0 bundle on a synthetic
+  tree (2026-12-27) and reproduced here before a line changed — and neither among the three
+  non-reads `DECISIONS.md` `a-computed-debug-switch-is-not-read` names, which is why they are
+  fixes and not a row. `app.run(**{"debug": False, "use_debugger": True})` passed, because a
+  splatted mapping was judged by the first debug key it held: every key is judged now, with
+  the last value a repeated key keeps, as Python keeps it — so `{"debug": True, "debug":
+  False}`, which ships shut, stops being the finding it was. And `app.debug: bool = True` passed,
+  because an annotated assignment is an `ast.AnnAssign` and the assignment road read
+  `ast.Assign` alone: an annotated assignment is an assignment wherever one is read — the
+  switch itself, the binding of a mapping that is later splatted (`opts: dict = {"debug":
+  True}`), and a write into one (`opts["debug"]: bool = False`, which refuses the name as any
+  change after binding does); a bare annotation binds nothing. Ten tests red-then-green, seven
+  red on `main` including two the old read got wrong the other way, each guard proved by
+  reverting it alone.
+
 - **`image-digest-pinned` reads what Dependabot reads, excuses a stage only below its
   declaration, and sweeps whenever the project named no Dockerfile.** Three reads, each
   replayed from the 0.10.0 bundle on a synthetic tree (2026-12-27) and reproduced here before

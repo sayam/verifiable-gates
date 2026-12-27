@@ -4024,6 +4024,66 @@ def test_the_refusal_reaches_no_further_than_the_name_that_was_changed(
     assert ".run(**{'debug': True})" in capsys.readouterr().out
 
 
+# ---------------------------------------------------------------------------------------
+# Two constants the scanner did not read (F-0039, replayed from the 0.10.0 bundle on a
+# synthetic tree, 2026-12-27): a splatted mapping was judged by the first debug key it
+# held, so `debug: False` in front hid `use_debugger: True`; and an annotated assignment
+# (`app.debug: bool = True`) is an `ast.AnnAssign`, which the assignment road never saw.
+# Neither is one of the three non-reads `DECISIONS.md a-computed-debug-switch-is-not-read`
+# names — both are literal constants, the kind the row says is judged.
+# ---------------------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("source", "shape"),
+    [
+        # VG-30 — the second key is the one that is on; the first was all that was read.
+        (
+            'app.run(**{"debug": False, "use_debugger": True})\n',
+            ".run(**{'use_debugger': True})",
+        ),
+        (
+            'opts = {"debug": False, "use_debugger": True}\napp.run(**opts)\n',
+            ".run(**{'use_debugger': True})",
+        ),
+        # VG-31 — an annotated assignment is an assignment, on both targets this reads…
+        ("app.debug: bool = True\napp.run()\n", ".debug = True"),
+        ('app.config["DEBUG"]: bool = True\napp.run()\n', '.config["DEBUG"] = True'),
+        # …and as the binding of a mapping that is then splatted.
+        ('opts: dict = {"debug": True}\napp.run(**opts)\n', ".run(**{'debug': True})"),
+    ],
+)
+def test_every_debug_key_of_a_mapping_and_an_annotated_assignment_are_read(
+    tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str], source: str, shape: str
+) -> None:
+    """Each measured green on the scanner before the fix; each opens the console."""
+    assert scan_entrypoint_debug.main(build(tmp_path, {"run.py": DEBUG_APP + source})) == 1
+    assert shape in capsys.readouterr().out
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        # A key written twice: Python keeps the last value, and the last one here is off.
+        'app.run(**{"debug": True, "debug": False})\n',
+        # An annotated assignment that is off, and an annotation that binds nothing.
+        "app.debug: bool = False\napp.run()\n",
+        "app.debug: bool\napp.run()\n",
+        # The two refusals hold across the annotated spelling: bound twice (once each way),
+        # and changed after binding through an annotated subscript write.
+        'opts = {"debug": True}\nopts: dict = {"debug": False}\napp.run(**opts)\n',
+        'opts: dict = {"debug": True}\nopts["debug"]: bool = False\napp.run(**opts)\n',
+    ],
+)
+def test_the_wider_mapping_and_annotation_reads_stay_narrow(
+    tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str], source: str
+) -> None:
+    """What the two wider reads must still let pass: a last value that is off, an annotation
+    with nothing behind it, and the two refusals the row already names."""
+    assert scan_entrypoint_debug.main(build(tmp_path, {"run.py": DEBUG_APP + source})) == 0
+    assert capsys.readouterr().out == ""
+
+
 @pytest.mark.parametrize(
     ("source", "shape"),
     [

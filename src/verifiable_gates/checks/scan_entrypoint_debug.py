@@ -15,7 +15,13 @@ literal keyword (self-audit, 2026-08-31, each proved live against Flask 3.1.3). 
 `app.config.update(DEBUG=True)` and `.from_mapping(...)`, which is how the Flask
 documentation writes it; `setattr(app, "debug", True)`, the same write spelled as a
 call; and a mapping bound to a literal and then splatted, `opts = {"debug": True}`
-followed by `app.run(**opts)`. Every spelling with a real constant behind it is judged;
+followed by `app.run(**opts)`. Two more constants were unread until 2026-12-27, both
+replayed from the 0.10.0 bundle: a splatted mapping was judged by the first debug key it
+held, so `{"debug": False, "use_debugger": True}` passed, and an **annotated** assignment
+(`app.debug: bool = True`) is an `ast.AnnAssign`, which the assignment road never saw —
+now every debug key of a mapping is judged, with the last value a repeated key keeps, and
+an annotated assignment is an assignment wherever one is read, the binding of a mapping and
+a write into one included. Every spelling with a real constant behind it is judged;
 a value computed at runtime is not, because a scanner that guesses at `os.environ` is a
 scanner that lies — and neither is a name the file says two things about, one bound
 twice or changed after binding (`DECISIONS.md a-computed-debug-switch-is-not-read`).
@@ -133,12 +139,10 @@ def _run_call_debug(node: ast.Call, dicts: dict[str, ast.Dict]) -> tuple[int, st
     for keyword in node.keywords:
         if keyword.arg in DEBUG_KEYWORDS and _opens_the_console(keyword.value):
             return node.lineno, f".run({keyword.arg}={ast.unparse(keyword.value)})"
-        if keyword.arg is None and (
-            found := _debug_in_mapping(keyword.value, dicts, DEBUG_KEYWORDS)
-        ):
-            key, value = found
-            if _opens_the_console(value):
-                return node.lineno, f".run(**{{{key!r}: {ast.unparse(value)}}})"
+        if keyword.arg is None:
+            for key, value in _debug_in_mapping(keyword.value, dicts, DEBUG_KEYWORDS):
+                if _opens_the_console(value):
+                    return node.lineno, f".run(**{{{key!r}: {ast.unparse(value)}}})"
     return None
 
 
@@ -161,6 +165,13 @@ DEBUG_CONFIG_KEY = "DEBUG"
 MAPPING_MUTATORS = frozenset({"update", "setdefault", "pop", "popitem", "clear"})
 
 
+def _targets(node: ast.Assign | ast.AnnAssign) -> list[ast.expr]:
+    """What an assignment writes to — the targets of a plain one, the one target of an
+    annotated one. `app.debug: bool = True` is an `ast.AnnAssign`, and three reads of an
+    assignment below saw `ast.Assign` alone (2026-12-27)."""
+    return list(node.targets) if isinstance(node, ast.Assign) else [node.target]
+
+
 def _subscripts_written(targets: list[ast.expr]) -> list[str]:
     """The names written through a subscript among these targets — `opts["debug"]`."""
     return [
@@ -177,8 +188,10 @@ def _writes_a_key(node: ast.AST) -> list[str]:
         if isinstance(node.target, ast.Name):
             return [node.target.id]
         return _subscripts_written([node.target])
-    if isinstance(node, ast.Assign | ast.Delete):
+    if isinstance(node, ast.Delete):
         return _subscripts_written(list(node.targets))
+    if isinstance(node, ast.Assign | ast.AnnAssign):
+        return _subscripts_written(_targets(node))
     return []
 
 
@@ -214,9 +227,9 @@ def _dicts_bound(tree: ast.AST) -> dict[str, ast.Dict]:
     """
     seen: dict[str, list[ast.Dict]] = {}
     for node in ast.walk(tree):
-        if not isinstance(node, ast.Assign) or not isinstance(node.value, ast.Dict):
+        if not isinstance(node, ast.Assign | ast.AnnAssign) or not isinstance(node.value, ast.Dict):
             continue
-        for target in node.targets:
+        for target in _targets(node):
             if isinstance(target, ast.Name):
                 seen.setdefault(target.id, []).append(node.value)
     changed = _changed_after_binding(tree)
@@ -234,16 +247,23 @@ def _mapping(node: ast.AST, dicts: dict[str, ast.Dict]) -> ast.Dict | None:
 
 def _debug_in_mapping(
     node: ast.AST, dicts: dict[str, ast.Dict], keys: tuple[str, ...] = (DEBUG_CONFIG_KEY,)
-) -> tuple[str, ast.AST] | None:
-    """The key and value a mapping gives to one of `keys` — the mapping written out, or a
-    name this file bound to one."""
+) -> list[tuple[str, ast.AST]]:
+    """Every key among `keys` a mapping gives a value to, with that value — the mapping
+    written out, or a name this file bound to one.
+
+    The first key found was all that was returned, so `{"debug": False, "use_debugger":
+    True}` was judged on `debug` alone and passed (2026-12-27). A key written twice keeps
+    its **last** value, as Python does: `{"debug": True, "debug": False}` ships shut.
+    """
     mapping = _mapping(node, dicts)
     if mapping is None:
-        return None
-    for key, value in zip(mapping.keys, mapping.values, strict=True):
-        if isinstance(key, ast.Constant) and key.value in keys:
-            return str(key.value), value
-    return None
+        return []
+    given = {
+        str(key.value): value
+        for key, value in zip(mapping.keys, mapping.values, strict=True)
+        if isinstance(key, ast.Constant) and key.value in keys
+    }
+    return list(given.items())
 
 
 def _debug_values_given(node: ast.Call, dicts: dict[str, ast.Dict]) -> list[ast.AST]:
@@ -251,7 +271,7 @@ def _debug_values_given(node: ast.Call, dicts: dict[str, ast.Dict]) -> list[ast.
     a mapping splatted with `**`, written out or bound to a name."""
     mappings = [*node.args, *(word.value for word in node.keywords if word.arg is None)]
     given: list[ast.AST] = [word.value for word in node.keywords if word.arg == DEBUG_CONFIG_KEY]
-    given += [found[1] for arg in mappings if (found := _debug_in_mapping(arg, dicts))]
+    given += [value for arg in mappings for _key, value in _debug_in_mapping(arg, dicts)]
     return given
 
 
@@ -289,11 +309,12 @@ def _setattr_debug(node: ast.Call) -> tuple[int, str] | None:
     return node.lineno, f'setattr(…, "debug", {ast.unparse(value)})'
 
 
-def _assignment_debug(node: ast.Assign) -> tuple[int, str] | None:
-    """`<x>.debug = True` or `<x>.config["DEBUG"] = True` — the switch flipped before the run."""
-    if not _opens_the_console(node.value):
+def _assignment_debug(node: ast.Assign | ast.AnnAssign) -> tuple[int, str] | None:
+    """`<x>.debug = True` or `<x>.config["DEBUG"] = True` — the switch flipped before the run,
+    annotated or not. A bare annotation (`app.debug: bool`) has no value and binds nothing."""
+    if node.value is None or not _opens_the_console(node.value):
         return None
-    for target in node.targets:
+    for target in _targets(node):
         if isinstance(target, ast.Attribute) and target.attr == "debug":
             return node.lineno, f".debug = {ast.unparse(node.value)}"
         if (
@@ -312,7 +333,7 @@ def _shape(node: ast.AST, dicts: dict[str, ast.Dict]) -> tuple[int, str] | None:
         return (
             _run_call_debug(node, dicts) or _config_call_debug(node, dicts) or _setattr_debug(node)
         )
-    if isinstance(node, ast.Assign):
+    if isinstance(node, ast.Assign | ast.AnnAssign):
         return _assignment_debug(node)
     return None
 
