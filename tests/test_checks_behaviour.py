@@ -915,7 +915,11 @@ def test_adr_index_reports_two_records_with_one_number(
         "docs/adr/README.md": "- [0001](0001-a.md)\n- [0001](0001-b.md)\n",
     }
     assert scan_adr_index.main(build(tmp_path, files)) == 1
-    assert "number used twice: 0001-a.md, 0001-b.md" in capsys.readouterr().out
+    out = capsys.readouterr().out
+    assert "number used twice: 0001-a.md, 0001-b.md" in out
+    # Two records of one number, both listed, is the index being honest about the disk —
+    # not a row listed twice (the control for the twice read, written first, 2026-12-27).
+    assert "the index lists" not in out, out
 
 
 def test_adr_index_reports_a_gap_in_the_numbering(
@@ -948,6 +952,95 @@ def test_a_complete_adr_index_is_quiet(
     }
     assert scan_adr_index.main(build(tmp_path, files, ADR_CONFIG)) == 0
     assert "adr-index-complete" not in capsys.readouterr().out
+
+
+def test_adr_index_reports_a_link_whose_target_is_gone_though_its_number_is_there(
+    tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Replayed 2026-12-27 from the 0.10.0 bundle (the set's VG-01): a row whose link
+    pointed at `missing-0002-…` passed, because the index was read as a set of numbers and
+    the link target was never compared to a file. The sentence for a gone file existed and
+    fired on a number only; it now fires on the target the reader would click."""
+    files = {
+        "docs/adr/0001-a.md": ADR_BODY,
+        "docs/adr/0002-b.md": ADR_BODY,
+        "docs/adr/README.md": "[0001](0001-a.md) [0002](missing-0002-b.md)\n",
+    }
+    assert scan_adr_index.main(build(tmp_path, files, ADR_CONFIG)) == 1
+    out = capsys.readouterr().out
+    assert "index points at a file that is gone: missing-0002-b.md" in out, out
+
+
+def test_adr_index_reports_a_row_that_links_to_another_record(
+    tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The other way a number and a link disagree: the file is there, and it is somebody
+    else's record."""
+    files = {
+        "docs/adr/0001-a.md": ADR_BODY,
+        "docs/adr/0002-b.md": ADR_BODY,
+        "docs/adr/README.md": "[0001](0001-a.md) [0002](0001-a.md)\n",
+    }
+    assert scan_adr_index.main(build(tmp_path, files, ADR_CONFIG)) == 1
+    out = capsys.readouterr().out
+    assert "index row 0002 links to 0001-a.md, which is not record 0002" in out, out
+
+
+def test_adr_index_reports_a_row_listed_twice(
+    tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Replayed 2026-12-27 (the set's VG-01, second half): the last table row written twice
+    passed, because a dict keyed by number kept one copy. The rule says without repeats;
+    the count is by target, so two records that share a number and are both listed stay
+    what they were (the test above this section)."""
+    row = "| 0002 | [A synthetic record](0002-b.md) | Accepted |\n"
+    files = {
+        "docs/adr/0001-a.md": ADR_BODY,
+        "docs/adr/0002-b.md": ADR_BODY,
+        "docs/adr/README.md": (
+            "| No. | Decision | Status |\n|---|---|---|\n"
+            "| 0001 | [A synthetic record](0001-a.md) | Accepted |\n" + row + row
+        ),
+    }
+    assert scan_adr_index.main(build(tmp_path, files, ADR_CONFIG)) == 1
+    out = capsys.readouterr().out
+    assert "the index lists 0002-b.md twice" in out, out
+
+
+@pytest.mark.parametrize(
+    "target",
+    ["https://example.invalid/records/0002", "0002-b.md#decision", "0002-b.md?v=1"],
+    ids=["a-scheme", "a-fragment", "a-query"],
+)
+def test_adr_index_leaves_a_target_it_cannot_judge_or_can_resolve_alone(
+    tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str], target: str
+) -> None:
+    """The boundaries of the target read, written first: a target with a scheme is not a
+    file this scanner can look for, and a fragment or a query on a file that is there
+    still reaches it."""
+    files = {
+        "docs/adr/0001-a.md": ADR_BODY,
+        "docs/adr/0002-b.md": ADR_BODY,
+        "docs/adr/README.md": f"[0001](0001-a.md) [0002]({target})\n",
+    }
+    assert scan_adr_index.main(build(tmp_path, files, ADR_CONFIG)) == 0
+    assert capsys.readouterr().out == ""
+
+
+def test_a_record_whose_suffix_is_in_capitals_is_a_record(
+    tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Replayed 2026-12-27 from the 0.10.0 bundle (the set's VG-11): `0006-upper.MD` was
+    a record to `FILENAME` (IGNORECASE) and not to the directory read (`suffix == ".md"`),
+    so a record the index did not list passed. One notion of a record, in both places."""
+    files = {
+        "docs/adr/0001-a.md": ADR_BODY,
+        "docs/adr/0002-UPPER.MD": ADR_BODY,
+        "docs/adr/README.md": "[0001](0001-a.md)\n",
+    }
+    assert scan_adr_index.main(build(tmp_path, files, ADR_CONFIG)) == 1
+    out = capsys.readouterr().out
+    assert "missing from the index: 0002-UPPER.MD" in out, out
 
 
 # ---------------------------------------------------------------- the branches the pairs miss

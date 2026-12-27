@@ -8,6 +8,21 @@ Notable changes to this project. The format follows
 
 ### Fixed
 
+- **`adr-index-complete` holds the links, not only the numbers.** Replayed from the 0.10.0
+  bundle on a synthetic tree (2026-12-27) and reproduced here before a line changed: the
+  index was read as a dict keyed by number, so a row whose link pointed at `missing-0002-…`
+  passed with the file gone, and the last row written twice passed with one copy kept. Each
+  entry's target is now looked for — *index points at a file that is gone: <target>* names
+  what a reader would click, not its number; a target that is there and is not the record
+  of the row's number is *index row 0002 links to 0001-a.md, which is not record 0002*; a
+  target listed twice is *the index lists <name> twice*, counted by target so two records
+  that share a number and are both listed stay a finding about the disk. A target with a
+  scheme is not judged, and a fragment or a query is dropped before looking. And one notion
+  of a record in both reads: the directory filter compared the suffix case-sensitively while
+  `FILENAME` ignored case, so `0006-upper.MD` was a record to one and invisible to the
+  other, unlisted and passing. Seven tests red-then-green with the boundaries written
+  first, each guard proved by reverting it alone.
+
 - **The registry scanner holds the index to the scans the doctor runs.** Replayed from
   the 0.10.0 bundle on a synthetic tree (2026-12-27): the row `adr-index-complete` taken out
   of `gates.yaml` left every gate green, `gates-registry-total` included, because the index
