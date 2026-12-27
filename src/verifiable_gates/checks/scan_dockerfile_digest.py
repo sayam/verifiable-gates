@@ -16,10 +16,13 @@ flags such as `--platform=` are stepped over so the token judged is the image, a
 `COPY --from=` is judged by the same rule.
 
 A project that has not named its Dockerfiles gets the default, `Dockerfile` at
-the root — and when that is absent, any `Dockerfile*` elsewhere in the tree is
-reported rather than passed over: an outside audit on 2026-08-30 planted an
+the root — and any other `Dockerfile*` in the tree is reported rather than passed
+over, whether or not the default is there: an outside audit on 2026-08-30 planted an
 unpinned `Dockerfile.prod` and an unpinned `docker/Dockerfile`, each alone, and
-both answered "no Dockerfile". NA means nothing to check, not nothing looked at.
+both answered "no Dockerfile" — NA means nothing to check, not nothing looked at.
+The sweep then ran only when the default was absent, so a pinned root `Dockerfile`
+beside an unpinned `Dockerfile.test` was a pass over a file never read, while the
+`reads:` sentence below said every unnamed one is swept (2026-12-27). It is now.
 A project that *has* named its Dockerfiles has decided; other files are its own.
 So is a file the project's own git ignores: the sweep asks `git check-ignore` and
 skips what comes back, because telling a project to name `node_modules/pkg/Dockerfile`
@@ -107,6 +110,12 @@ DIGEST = re.compile(r"@sha256:[0-9a-f]{64}$")
 # `scratch` is the empty starting image — nothing is pulled, so there is nothing to pin.
 SCRATCH = "scratch"
 DOCKER_ECOSYSTEM = re.compile(r"""package-ecosystem\s*:\s*["']?docker["']?\s*$""", re.MULTILINE)
+# A YAML comment runs from a `#` at the start of a line, or after whitespace, to the end of
+# the line — and Dependabot reads none of it. Searched over the raw text, the pattern above
+# counted `# package-ecosystem: docker` as a mover and refused `package-ecosystem: docker
+# # moves the base image`, a real entry with a note behind it (2026-12-27). Comments are
+# blanked before the search, so what is judged is what Dependabot would read.
+YAML_COMMENT = re.compile(r"(?:^|(?<=\s))#[^\n]*", re.MULTILINE)
 NO_MOVER = (
     "no `package-ecosystem: docker` in .github/dependabot.yml — a digest nobody moves is a "
     "vulnerability kept on ice"
@@ -223,7 +232,7 @@ def _config(path: pathlib.Path) -> dict[str, object]:
 
 def _nothing_moves_the_pins(root: pathlib.Path) -> bool:
     config = root / ".github" / "dependabot.yml"
-    return not (config.is_file() and DOCKER_ECOSYSTEM.search(_text(config)))
+    return not (config.is_file() and DOCKER_ECOSYSTEM.search(YAML_COMMENT.sub("", _text(config))))
 
 
 UNNAMED = (
@@ -334,13 +343,18 @@ def _ignored(root: pathlib.Path, paths: list[pathlib.Path]) -> set[str]:
     return {os.fsdecode(raw) for raw in answer.stdout.split(b"\0") if raw}
 
 
-def _unnamed(root: pathlib.Path) -> list[str]:
-    """Every `Dockerfile*` in the tree, when the project named none and has no default one.
+def _unnamed(root: pathlib.Path, judged: list[pathlib.Path]) -> list[str]:
+    """Every `Dockerfile*` in the tree but the ones being judged, when the project named none.
 
     Hidden directories (`.git`, `.venv`) hold copies of other things, and so do the
-    vendored ones a project's own git ignores (`node_modules/`, `vendor/`).
+    vendored ones a project's own git ignores (`node_modules/`, `vendor/`). The default
+    `Dockerfile` at the root, when it is there, is judged by its lines and is not unnamed.
     """
-    found = [path for path in _walk(root) if path.is_file() and path.name.startswith("Dockerfile")]
+    found = [
+        path
+        for path in _walk(root)
+        if path.is_file() and path.name.startswith("Dockerfile") and path not in judged
+    ]
     ignored = _ignored(root, found)
     return [
         UNNAMED.format(path=_shown(path.relative_to(root)))
@@ -352,15 +366,22 @@ def _unnamed(root: pathlib.Path) -> list[str]:
 def _unpinned(root: pathlib.Path, path: pathlib.Path) -> list[str]:
     """Every image one Dockerfile pulls in without a digest."""
     text = _text(path)
-    stages = {stage.lower() for stage in STAGE.findall(text)}
-    refs = [("FROM", ref) for ref in FROM_LINE.findall(text)]
-    refs += [("COPY --from", ref) for ref in COPY_FROM.findall(text)]
+    # A stage name is an alias for the *subsequent* lines, the reference's word: declared
+    # below the line that uses it, the token is an image. `FROM example AS one` over
+    # `FROM scratch AS example` was excused by a name collected from the whole file
+    # (2026-12-27). Both patterns anchor at the line start, so a FROM is never below its
+    # own `AS`, and `FROM one AS one` is judged as the image it pulls.
+    declared = [(stage.start(), stage.group(1).lower()) for stage in STAGE.finditer(text)]
+    refs = [("FROM", hit.start(), hit.group(1)) for hit in FROM_LINE.finditer(text)]
+    refs += [("COPY --from", hit.start(), hit.group(1)) for hit in COPY_FROM.finditer(text)]
     return [
         f"{_shown(path.relative_to(root))}: {how} {ref}"
-        for how, ref in refs
+        for how, at, ref in refs
         # A stage name is a local alias, not an image — and names are also
         # case-insensitive. A bare stage *index* (`--from=0`) is one too.
-        if ref.lower() not in {*stages, SCRATCH} and not ref.isdigit() and not DIGEST.search(ref)
+        if ref.lower() not in {*(name for where, name in declared if where < at), SCRATCH}
+        and not ref.isdigit()
+        and not DIGEST.search(ref)
     ]
 
 
@@ -404,8 +425,8 @@ def _judge(root: pathlib.Path) -> int:
         for n in names
         if chosen and not (root / n).is_file()
     ]
-    if not dockerfiles and not chosen:
-        findings += _unnamed(root)
+    if not chosen:
+        findings += _unnamed(root, dockerfiles)
     if not dockerfiles and not findings:
         print(f"NA: no Dockerfile — this rule reads {READS}")
         return 0

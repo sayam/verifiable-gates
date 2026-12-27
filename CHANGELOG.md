@@ -8,6 +8,24 @@ Notable changes to this project. The format follows
 
 ### Fixed
 
+- **`image-digest-pinned` reads what Dependabot reads, excuses a stage only below its
+  declaration, and sweeps whenever the project named no Dockerfile.** Three reads, each
+  replayed from the 0.10.0 bundle on a synthetic tree (2026-12-27) and reproduced here before
+  a line changed. A `.github/dependabot.yml` that was one line, `# package-ecosystem: docker`,
+  counted as a mover, and a real entry with a note behind it — `package-ecosystem: docker
+  # moves the base image` — was refused as none: YAML comments are blanked before the search,
+  so what is judged is what Dependabot would read. `FROM example AS one` over `FROM scratch
+  AS example` passed, because stage names were collected from the whole file: the reference
+  gives a name to the *subsequent* lines, so a name now excuses only a `FROM` or `COPY
+  --from` below the line that declares it, and `FROM one AS one` is judged as the image it
+  pulls. And a pinned root `Dockerfile` beside an unpinned `Dockerfile.test`, nothing named,
+  was a pass, while the `reads:` sentence the bundle prints — *when the project named no
+  Dockerfile — every Dockerfile\* in the tree* — and `docs/checker-reference.md` both said the
+  sweep runs: the code was brought to the sentence, the sweep runs whenever `dockerfiles` is
+  not written down, and the root `Dockerfile` it judges is not reported as unnamed. A project
+  that wants the other files left alone names its Dockerfiles, as before. Nine tests
+  red-then-green with the two controls green first, each guard proved by reverting it alone.
+
 - **`csp-no-inline` reads attributes inside tags, `src` as its own word, and the file's own
   lines.** Three reads of a regex over text that was not tokenised as markup, each replayed
   from the 0.10.0 bundle on a synthetic tree (2026-12-27) and reproduced here before a line

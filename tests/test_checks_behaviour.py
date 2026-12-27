@@ -445,6 +445,103 @@ def test_a_dockerfile_named_and_present_beside_one_named_and_missing_judges_both
     assert out.count("image-digest-pinned:") == 1, "the pinned file that exists is clean"
 
 
+# ------------------------------------- three reads of image-digest-pinned (F-0038)
+#
+# Replayed from the 0.10.0 bundle on a synthetic tree (2026-12-27): a `dependabot.yml`
+# that was one comment counted as a mover; a stage declared *below* a FROM excused it;
+# and the sweep for an unnamed `Dockerfile*` did not run when the root one was there,
+# while the `reads:` sentence the bundle prints says it does.
+
+
+@pytest.mark.parametrize(
+    ("dependabot", "code"),
+    [
+        pytest.param("# package-ecosystem: docker\n", 1, id="a-file-that-is-one-comment"),
+        pytest.param(
+            "version: 2\nupdates:\n  # - package-ecosystem: docker\n"
+            "  - package-ecosystem: pip\n    directory: /\n",
+            1,
+            id="a-commented-out-entry-beside-a-real-one",
+        ),
+        pytest.param(
+            "version: 2\nupdates:\n  - package-ecosystem: docker  # moves the base image\n"
+            "    directory: /\n",
+            0,
+            id="a-real-entry-with-a-trailing-comment",
+        ),
+    ],
+)
+def test_a_comment_in_dependabot_yml_is_not_a_mover_and_does_not_hide_one(
+    tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str], dependabot: str, code: int
+) -> None:
+    """A `#` line is what Dependabot does not read; a trailing `#` is what it does read past."""
+    files = {"Dockerfile": PINNED_IMAGE, ".github/dependabot.yml": dependabot}
+    root = build(tmp_path, files, {"dockerfiles": ["Dockerfile"]})
+    assert scan_dockerfile_digest.main(root) == code
+    out = capsys.readouterr().out
+    assert ("package-ecosystem: docker" in out) == (code == 1), out
+
+
+@pytest.mark.parametrize(
+    ("dockerfile", "named"),
+    [
+        pytest.param(
+            "FROM example AS one\nFROM scratch AS example\n",
+            "FROM example",
+            id="a-stage-declared-below-the-from-that-uses-it",
+        ),
+        pytest.param(
+            "FROM scratch AS a\nCOPY --from=later /x /y\nFROM scratch AS later\n",
+            "COPY --from later",
+            id="a-stage-declared-below-the-copy-that-uses-it",
+        ),
+        pytest.param("FROM one AS one\n", "FROM one", id="a-stage-named-after-its-own-image"),
+    ],
+)
+def test_a_stage_name_excuses_only_the_lines_below_its_declaration(
+    tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str], dockerfile: str, named: str
+) -> None:
+    """The reference gives a stage name to *subsequent* FROM and COPY --from lines — above
+    the declaration the token is an image, and an image is judged."""
+    root = build(tmp_path, {"Dockerfile": dockerfile, **MOVER}, {"dockerfiles": ["Dockerfile"]})
+    assert scan_dockerfile_digest.main(root) == 1
+    assert named in capsys.readouterr().out
+
+
+def test_a_stage_declared_above_still_excuses_the_lines_below_it(
+    tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The control: the same two lines the other way round are what a stage name is for."""
+    dockerfile = "FROM scratch AS example\nFROM example AS one\nCOPY --from=example /x /y\n"
+    root = build(tmp_path, {"Dockerfile": dockerfile, **MOVER}, {"dockerfiles": ["Dockerfile"]})
+    assert scan_dockerfile_digest.main(root) == 0
+    assert capsys.readouterr().out == ""
+
+
+def test_an_unnamed_dockerfile_beside_the_root_one_is_still_reported(
+    tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """`reads:` says *when the project named no Dockerfile — every Dockerfile\\* in the tree*;
+    the code swept only when the root one was absent too, so `Dockerfile.test` passed under a
+    green root Dockerfile. The root one is judged, not reported as unnamed."""
+    files = {"Dockerfile": PINNED_IMAGE, "Dockerfile.test": "FROM other:latest\n", **MOVER}
+    root = build(tmp_path, files)
+    assert scan_dockerfile_digest.main(root) == 1
+    out = capsys.readouterr().out
+    assert "Dockerfile.test" in out
+    assert "name it under `dockerfiles`" in out
+    assert out.count("image-digest-pinned:") == 1, "the judged root Dockerfile is not unnamed"
+
+
+def test_the_root_dockerfile_alone_and_unnamed_is_clean_when_pinned(
+    tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The control: the default alone, with its mover, is a pass and not its own finding."""
+    root = build(tmp_path, {"Dockerfile": PINNED_IMAGE, **MOVER})
+    assert scan_dockerfile_digest.main(root) == 0
+    assert capsys.readouterr().out == ""
+
+
 def test_a_candidate_list_with_some_entrypoints_present_is_not_misconfigured(
     tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
