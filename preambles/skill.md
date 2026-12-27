@@ -1,6 +1,6 @@
 ---
 name: verifiable-gates
-description: Production-discipline rules for a software project — each one carrying the real incident that produced it, nine of them decided mechanically by the bundle's own scanners. Use when writing or reviewing code in a project that has installed the verifiable-gates bundle (a tools/gates_doctor.py exists), when asked which rules bind a repository, or when a change touches a service layer, templates, a Dockerfile, a CI workflow, an ADR index, or a gate registry.
+description: Production-discipline rules for a software project — each one carrying the real incident that produced it, nine of them decided mechanically by the bundle's own scanners. Use when writing or reviewing code in a project that has installed the verifiable-gates bundle (a tools/gates_doctor.py exists), including any change there to a service layer, templates, a Dockerfile, a CI workflow, an ADR index, or a gate registry; or, in any project, when asked by name for the verifiable-gates rules or which of them bind a repository. Do not load for an ordinary Dockerfile, template or workflow edit in a project without the bundle.
 license: CC-BY-4.0
 compatibility: The sheets need nothing. The scanners they cite run under a bare python3 (3.11 or later) with no packages, from the bundle that `python -m verifiable_gates.install` writes into a project's tools/ directory.
 metadata:
