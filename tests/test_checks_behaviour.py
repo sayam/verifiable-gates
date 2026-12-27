@@ -522,6 +522,16 @@ def test_the_local_install_exemption_needs_every_target_to_be_local(
         ("pip --python /opt/installer/bin/python install --no-deps --no-build-isolation .", 0),
         ("python -m build -n tagged --outdir dist", 0),
         ("pip " + "--x=y " * 40 + "download ruff", 0),
+        # Outside replay of 0.10.0 (2026-12-27, F-0032): a wheel by URL is fetched, not
+        # copied — only a path is local (VG-35); a requirements file glued to its flag
+        # is still a requirements file, and names packages (VG-36).
+        ("pip install --no-deps https://example.invalid/test.whl", 1),
+        ("pip install --no-deps --no-build-isolation https://example.invalid/test.whl", 1),
+        ("pip install --no-deps dist/test.whl", 0),
+        ("pip install --no-deps --no-build-isolation -rrequirements.txt .", 1),
+        ("pip install --no-deps --no-build-isolation --requirement=requirements.txt .", 1),
+        ("pip install --no-deps --no-build-isolation -r requirements.txt .", 1),
+        ("pip install --no-deps --no-build-isolation -crequirements.txt .", 1),
     ],
     ids=lambda value: value if isinstance(value, str) else str(value),
 )
@@ -771,6 +781,18 @@ def test_a_folded_local_uses_is_followed_like_a_plain_one(
 
 
 @pytest.mark.parametrize("case", COMPOSITE)
+def test_a_local_uses_after_another_key_of_its_flow_mapping_is_followed(
+    tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str], case: Composite
+) -> None:
+    """`- {name: setup, uses: ./ci/actions/setup}` names the same action as `- uses: ./…`;
+    the `uses` reader of both scanners wanted the key first (2026-12-27, VG-17's shape)."""
+    caller = "jobs:\n  a:\n    steps:\n      - {name: setup, uses: ./ci/actions/setup}\n"
+    files = {".github/workflows/ci.yml": caller, OUTSIDE_ACTION: COMPOSITE_HEAD + case.dirty}
+    assert case.module.main(build(tmp_path, files)) == 1, "a flow-mapping local action unread"
+    assert OUTSIDE_ACTION in capsys.readouterr().out
+
+
+@pytest.mark.parametrize("case", COMPOSITE)
 def test_a_local_action_that_does_not_exist_is_nothing_to_read(
     tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str], case: Composite
 ) -> None:
@@ -817,6 +839,21 @@ def test_a_starting_workflow_with_a_line_added_is_the_projects_and_is_judged(
     files = {**STARTING, ".github/workflows/gates.yml": edited}
     assert scanner.main(build(tmp_path, files)) == 1
     assert not capsys.readouterr().out.startswith("NA:")
+
+
+@pytest.mark.parametrize("scanner", OWN_SCANNERS)
+def test_a_starting_workflow_with_a_flow_mapping_step_added_is_the_projects(
+    tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str], scanner: ModuleType
+) -> None:
+    """The same two steps written as flow mappings — `- {uses: …}`, `- {run: …}` — are steps
+    the platform runs, and the workflow is the project's. An outside replay of 0.10.0 found
+    both gates answering `NA … the bundle's own starting workflow, untouched` over them
+    (2026-12-27, F-0032 / VG-16): the step counter read `- key:` lines only."""
+    edited = TEMPLATE + "      - {uses: evil/act@v1}\n      - {run: pip install ruff}\n"
+    files = {**STARTING, ".github/workflows/gates.yml": edited}
+    assert scanner.main(build(tmp_path, files)) == 1
+    out = capsys.readouterr().out
+    assert "nothing of yours" not in out, "a flow-mapping step added is still an edit"
 
 
 @pytest.mark.parametrize("scanner", OWN_SCANNERS)
@@ -1458,7 +1495,15 @@ def test_a_yaml_shape_the_platform_reads_is_read_here_too(
 
 @pytest.mark.parametrize(
     "step",
-    ["      - uses : actions/checkout@v4\n", "      - {uses: actions/checkout@v4}\n"],
+    [
+        "      - uses : actions/checkout@v4\n",
+        "      - {uses: actions/checkout@v4}\n",
+        # `uses` after another key of the same mapping — the platform reads the mapping,
+        # the regex read its first key (outside replay of 0.10.0, 2026-12-27, VG-17).
+        "      - {name: Extra, uses: actions/checkout@v4}\n",
+        "      - {name: Extra, uses: actions/checkout@v4, with: {fetch-depth: 0}}\n",
+    ],
+    ids=["space-before-colon", "flow-mapping", "uses-after-name", "uses-after-name-before-with"],
 )
 def test_a_yaml_shaped_uses_is_judged_too(
     tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str], step: str
@@ -1468,10 +1513,18 @@ def test_a_yaml_shaped_uses_is_judged_too(
     assert "actions/checkout@v4" in capsys.readouterr().out
 
 
+@pytest.mark.parametrize(
+    "step",
+    [
+        "      - {uses: actions/checkout@" + "a" * 40 + "} # v4\n",
+        "      - {name: Extra, uses: actions/checkout@" + "a" * 40 + "} # v4\n",
+    ],
+    ids=["uses-first", "uses-after-name"],
+)
 def test_a_flow_style_pinned_uses_with_its_comment_is_clean(
-    tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]
+    tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str], step: str
 ) -> None:
-    body = "jobs:\n  a:\n    steps:\n      - {uses: actions/checkout@" + "a" * 40 + "} # v4\n"
+    body = f"jobs:\n  a:\n    steps:\n{step}"
     assert scan_workflow_pinning.main(build(tmp_path, {".github/workflows/ci.yml": body})) == 0
     assert capsys.readouterr().out == ""
 
@@ -2254,6 +2307,7 @@ HASHED_REQ = (
             {"pins/requirements.txt": HASHED_REQ},
             "      - run: cd pins && pip install -r requirements.txt\n",
         ),
+        ({"requirements.txt": HASHED_REQ}, "      - run: pip install -rrequirements.txt\n"),
     ],
     ids=[
         "quoted-flag",
@@ -2265,6 +2319,7 @@ HASHED_REQ = (
         "env-of-the-step",
         "every-requirement-hashed",
         "hashed-file-after-cd",
+        "every-requirement-hashed-glued-flag",
     ],
 )
 def test_an_install_pip_itself_holds_to_hashes_or_fetches_nothing_for_is_clean(

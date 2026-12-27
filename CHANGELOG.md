@@ -6,6 +6,23 @@ Notable changes to this project. The format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- **The two pinning gates no longer pass on the way a step or a flag is written.** Four
+  spellings the platform and pip accept were read as something else: a step written as a flow
+  mapping (`- {uses: x@v1}`, `- {run: pip install x}`) was not counted as a step, so two of them
+  appended to the starting workflow left both `actions-sha-pinned` and `ci-tools-hash-pinned`
+  at *NA — the bundle's own starting workflow, untouched*; a `uses` that is not the first key of
+  its mapping (`- {name: Extra, uses: x@v1}`) was unread, in the workflow reader and in the local
+  action follower of both scanners; a wheel named by URL (`pip install --no-deps https://…/x.whl`)
+  was taken for a local file, which is copied, when it is fetched; and a requirements file glued
+  to its flag (`-rrequirements.txt`, `--requirement=…`, `-c…`) was dropped as an option, so the
+  install it names passed under `--no-deps .` — with a space the same line was a finding. Each
+  came from a replay of the 0.10.0 bundle on a synthetic tree outside this repository (2026-12-27),
+  reproduced here on the same inputs before a line was changed, and each fix is held by its case
+  and its control in `tests/test_checks_behaviour.py`, proved by mutation one at a time. One
+  spelling stays as it was: the glued `-r` on a fully hashed file is clean, as the spaced one is.
+
 ### Changed
 
 - **Six decisions re-decided on their clock.** `xenon-floor-at-reality`, `interrogate-at-84`,
