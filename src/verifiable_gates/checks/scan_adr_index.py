@@ -183,9 +183,8 @@ def _config(path: pathlib.Path) -> dict[str, object]:
 
 FILENAME = re.compile(r"^(\d{4})-[a-z0-9-]+\.md$", re.IGNORECASE)
 # The record names this scanner prints all came through that pattern, so they are
-# ASCII by construction: unlike its siblings, this one never renders a name it read
-# off the disk unfiltered, and only the root it was handed needs `_shown`
-# (self-audit round 15, 2026-09-01).
+# ASCII by construction (self-audit round 15, 2026-09-01). A link target is read off the
+# index as written, and reaches the terminal through `_shown` like every finding.
 # `[0001](file)`, `[0001: Use X](file)`, or a table row `| 0001 | [Use X](file) |`.
 INDEX_LINK = re.compile(r"\[(\d{4})(?:[^\]]*)\]\(([^)]+)\)")
 INDEX_ROW = re.compile(r"^[ \t]*\|[ \t]*(\d{4})[ \t]*\|[^\n]*?\[[^\]]*\]\(([^)]+)\)", re.MULTILINE)
@@ -257,6 +256,51 @@ def _entries_only(text: str) -> str:
             fence = None
         kept.append(_blanked(line))
     return "".join(kept)
+
+
+def _entries(text: str) -> list[tuple[str, str]]:
+    """Every index entry as (number, link target), in order and with repeats kept.
+
+    A table row is one entry; any other line yields each `[NNNN…](target)` link on it. A
+    dict keyed by number stood here, and it dropped a row written twice and never looked at
+    the target at all (replayed from the 0.10.0 bundle, 2026-12-27).
+    """
+    found: list[tuple[str, str]] = []
+    for line in text.splitlines():
+        if row := INDEX_ROW.match(line):
+            found.append((row.group(1), row.group(2)))
+        else:
+            found.extend(INDEX_LINK.findall(line))
+    return found
+
+
+def _target_findings(adr_dir: pathlib.Path, entries: list[tuple[str, str]]) -> list[str]:
+    """What the link of each entry reaches — the file a reader would click, not its number.
+
+    A target with a scheme is not a file this scanner can look for and is not judged; a
+    fragment or a query is dropped before looking. A target that is not there is the gone
+    sentence; one that is there and is not the record of the row's number is the row
+    pointing at somebody else's record; one listed twice is the repeat the title forbids.
+    Counting repeats by target, not by number, leaves two records that share a number and
+    are both listed what they were: a finding about the disk, not about the index.
+    """
+    findings: list[str] = []
+    seen: set[str] = set()
+    for number, target in entries:
+        if "://" in target:
+            continue
+        name = target.split("#", 1)[0].split("?", 1)[0]
+        if not (adr_dir / name).is_file():
+            findings.append(f"index points at a file that is gone: {target}")
+        elif (
+            not (match := FILENAME.match(pathlib.PurePosixPath(name).name))
+            or match.group(1) != number
+        ):
+            findings.append(f"index row {number} links to {name}, which is not record {number}")
+        if name in seen:
+            findings.append(f"the index lists {name} twice")
+        seen.add(name)
+    return findings
 
 
 def _supersession_findings(adr_dir: pathlib.Path, on_disk: dict[str, str]) -> list[str]:
@@ -347,7 +391,10 @@ def _records(adr_dir: pathlib.Path, root: pathlib.Path) -> dict[str, list[str]] 
     "A rule the tool cannot check must not look like a rule it checked." A Go project
     came back `[ pass]` from the doctor (self-audit round 8, 2026-09-01).
     """
-    records = [path for path in _walk(adr_dir) if path.suffix == ".md"]
+    # One notion of a record in both reads: `FILENAME` ignores case, and this filter did
+    # not, so `0006-upper.MD` was a record to one and invisible to the other — unlisted and
+    # passing (replayed from the 0.10.0 bundle, 2026-12-27).
+    records = [path for path in _walk(adr_dir) if path.suffix.lower() == ".md"]
     if not records:
         print(f"NA: no record under {adr_dir.relative_to(root)} — this rule reads {READS}")
         return None
@@ -405,10 +452,8 @@ def _judge(root: pathlib.Path) -> int:
 
     on_disk = {number: names[0] for number, names in by_number.items()}
     index = adr_dir / "README.md"
-    listed: dict[str, str] = {}
-    if index.is_file():
-        text = _entries_only(_text(index))
-        listed = dict(INDEX_LINK.findall(text)) | dict(INDEX_ROW.findall(text))
+    entries = _entries(_entries_only(_text(index))) if index.is_file() else []
+    listed = dict(entries)
 
     findings: list[str] = []
     # Two records with one number: a dict keyed by number kept one and lost the
@@ -421,10 +466,7 @@ def _judge(root: pathlib.Path) -> int:
     findings += [
         f"missing from the index: {on_disk[n]}" for n in sorted(on_disk.keys() - listed.keys())
     ]
-    findings += [
-        f"index points at a file that is gone: {listed[n]}"
-        for n in sorted(listed.keys() - on_disk.keys())
-    ]
+    findings += _target_findings(adr_dir, entries)
 
     numbers = sorted(int(n) for n in on_disk)
     if numbers and numbers != list(range(numbers[0], numbers[0] + len(numbers))):
