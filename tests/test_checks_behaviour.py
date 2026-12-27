@@ -1111,6 +1111,80 @@ def test_a_comment_explains_and_a_sourced_script_loads(
     assert "csp-no-inline" not in capsys.readouterr().out
 
 
+@pytest.mark.parametrize(
+    "markup",
+    [
+        "<p>Set style=compact in preferences.</p>\n",
+        "<p>Never write onclick= by hand; use a listener.</p>\n",
+        "<pre>a href=javascript:void(0) is the old idiom</pre>\n",
+    ],
+    ids=["style-in-prose", "handler-in-prose", "uri-in-prose"],
+)
+def test_an_attribute_name_in_prose_is_not_an_attribute(
+    tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str], markup: str
+) -> None:
+    """Replayed 2026-12-27 from the 0.10.0 bundle (the set's VG-19): `<p>Set style=compact
+    in preferences.</p>` was *inline style=*, because the pattern was anchored on
+    whitespace and not on being inside a tag. Text is not markup; the control-stays-green
+    side, written first (Q3, L-0283)."""
+    assert scan_templates_inline.main(build(tmp_path, {"app/templates/x.html": markup})) == 0
+    assert capsys.readouterr().out == ""
+
+
+@pytest.mark.parametrize(
+    ("markup", "label"),
+    [
+        ("<p style=compact>x</p>\n", "inline style="),
+        ('<a title="a > b" onclick="go()">x</a>\n', "inline handler"),
+        ('<a href="java&#10;script:alert(1)">x</a>\n', "javascript: URI"),
+    ],
+    ids=["unquoted-in-tag", "gt-inside-a-value", "entity-split-uri"],
+)
+def test_an_attribute_inside_a_tag_is_still_read(
+    tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str], markup: str, label: str
+) -> None:
+    """The other side of the prose read: an unquoted attribute in a tag, a tag whose value
+    holds a `>`, and a `javascript:` URI split by an entity the browser drops — each is
+    inside a tag and each is found."""
+    assert scan_templates_inline.main(build(tmp_path, {"app/templates/x.html": markup})) == 1
+    out = capsys.readouterr().out
+    assert label in out, out
+
+
+def test_a_script_whose_only_src_is_data_src_is_inline(
+    tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Replayed 2026-12-27 from the 0.10.0 bundle (the set's VG-18): `<script
+    data-src="metadata">let n = 1;</script>` passed, because `\\bsrc\\s*=` holds a word
+    boundary between `-` and `s`. `data-src` is not `src`; the browser runs the body."""
+    markup = '<script data-src="metadata">let n = 1;</script>\n'
+    assert scan_templates_inline.main(build(tmp_path, {"app/templates/x.html": markup})) == 1
+    out = capsys.readouterr().out
+    assert "x.html:1 inline <script>" in out, out
+
+
+@pytest.mark.parametrize(
+    ("markup", "line"),
+    [
+        ('<a title="first\nsecond">x</a>\n<p style="color:red">Red</p>\n', 3),
+        ('<a title="first\nsecond" style="color:red">x</a>\n', 2),
+    ],
+    ids=["in-the-next-tag", "in-the-same-tag"],
+)
+def test_a_finding_after_a_folded_attribute_value_names_its_own_line(
+    tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str], markup: str, line: int
+) -> None:
+    """Replayed 2026-12-27 from the 0.10.0 bundle (the set's VG-20): `title="first\\nsecond"`
+    on lines 1–2 and `style=` on line 3 were reported at line 2, because the decoder dropped
+    every control character in a value — the literal newline with the decoded ones — before
+    the lines were counted. Two guards hold it now, one per case: a tag's line is counted on
+    the file's own text (the next-tag case), and only what an entity produced is dropped,
+    so a newline folded inside the same tag still counts (the same-tag case)."""
+    assert scan_templates_inline.main(build(tmp_path, {"app/templates/x.html": markup})) == 1
+    out = capsys.readouterr().out
+    assert f"x.html:{line} inline style=" in out, out
+
+
 def test_a_commented_out_delete_is_not_a_finding(
     tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]
 ) -> None:

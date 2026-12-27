@@ -8,6 +8,21 @@ Notable changes to this project. The format follows
 
 ### Fixed
 
+- **`csp-no-inline` reads attributes inside tags, `src` as its own word, and the file's own
+  lines.** Three reads of a regex over text that was not tokenised as markup, each replayed
+  from the 0.10.0 bundle on a synthetic tree (2026-12-27) and reproduced here before a line
+  changed. `<script data-src="metadata">let n = 1;</script>` passed, because `\bsrc\s*=`
+  holds a word boundary between `-` and `s`: an attribute name is not the tail of another,
+  and the script is *inline <script>*. `<p>Set style=compact in preferences.</p>` was
+  *inline style=*, prose read as markup: `on*=`, `style=` and `javascript:` are now read
+  inside a tag and nowhere else — a tag read from `<name` to its `>` with a `>` inside a
+  quoted value not ending it — and text is text. And a `style=` on line 3 after
+  `title="first\nsecond"` was reported at line 2, because the decoder dropped every control
+  character in a value, the file's own newline with the ones entities produce: only what an
+  entity produced is dropped now, so `java&#10;script:` still reads as the browser reads it
+  and the line is the line. The control-stays-green side was written first for the prose
+  case (Q3, L-0283), ten tests red-then-green, each guard proved by reverting it alone.
+
 - **`adr-index-complete` holds the links, not only the numbers.** Replayed from the 0.10.0
   bundle on a synthetic tree (2026-12-27) and reproduced here before a line changed: the
   index was read as a dict keyed by number, so a row whose link pointed at `missing-0002-…`
