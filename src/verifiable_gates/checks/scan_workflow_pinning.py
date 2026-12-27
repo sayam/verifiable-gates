@@ -86,8 +86,12 @@ def _shown(text: str | pathlib.Path) -> str:
 # input, not a step. Every one is YAML the platform reads; every one was misread
 # here (self-audit, 2026-08-31: an alias to a pinned action was the finding `*co`,
 # an alias to `@v4` was clean, an input named `uses` was a finding).
+# And `uses` need not be the first key of its flow mapping: `- {name: Extra, uses: x@v1}`
+# is the step the platform runs, and a reader anchored on `{uses` passed it (outside
+# replay of 0.10.0, 2026-12-27) — so any keys before it, up to their last comma, are skipped.
 USES = re.compile(
-    r"""^(\s*)-?\s*\{?\s*["']?uses["']?\s*:\s*["']?([^\s"',}]+)["']?(.*)$""", re.MULTILINE
+    r"""^(\s*)-?\s*(?:\{(?:[^{}]*?,)?\s*)?["']?uses["']?\s*:\s*["']?([^\s"',}]+)["']?(.*)$""",
+    re.MULTILINE,
 )
 ANCHOR = re.compile(r"""^\s*(?:-\s*)?(?:["']?[\w.-]+["']?\s*:\s*)?&([\w-]+)\s+(.+?)\s*$""")
 ALIAS = re.compile(r"^\*([\w-]+)$")
@@ -280,8 +284,19 @@ TEMPLATE_STEPS = (("uses", re.compile(r"^actions/checkout@[0-9a-f]{40}$")), ("ru
 DOCTOR_RUN = "python3 tools/gates_doctor.py"
 
 
+# A step written as a flow mapping — `- {uses: x@v1}`, `- {name: y, run: z}` — is a step
+# the platform runs and one `STEP` cannot see, so two of them appended to the starting
+# workflow left it counted as untouched and both pinning gates at NA (outside replay of
+# 0.10.0, 2026-12-27). The template has none; one is enough to make the file the project's.
+# `[ \t]*`, not `\s*`: with MULTILINE a `\s*` after `^` walks every blank line below
+# and back again, and 64,000 blank lines took the straight-line test over its clock.
+FLOW_STEP = re.compile(r"^[ \t]*-[ \t]*\{", re.MULTILINE)
+
+
 def _bundles_own(text: str) -> bool:
     """Is this workflow the untouched starting one — a pinned checkout, then the doctor?"""
+    if FLOW_STEP.search(text):
+        return False
     steps = [(kind, value.split(" #")[0].strip()) for kind, value in STEP.findall(text)]
     if len(steps) != len(TEMPLATE_STEPS):
         return False

@@ -282,9 +282,14 @@ FAMILIES = "pip, pipx, npm/npx/yarn/pnpm, uv/uvx/poetry/pdm/pipenv and python -m
 # 2026-08-29 planted exactly that line and the exemption covered it.
 # A path is local by its `./`, `/` or `.` — or by being a wheel file wherever it
 # sits: `dist/*.whl` without the `./` was "from an index" (self-audit, 2026-08-31).
-LOCAL_TARGET = re.compile(r"^(?:\.|\./|/|.*\.whl$)")
+# A wheel named by URL is fetched, not copied: `https://…/x.whl` passed as local (outside
+# replay of 0.10.0, 2026-12-27), so a scheme in front puts the target back on the index side.
+LOCAL_TARGET = re.compile(r"^(?![A-Za-z][\w+.-]*://)(?:\.|\./|/|.*\.whl$)")
 # Options whose next token is a value, not a package — `-r`/`-c` are left out on
-# purpose: a requirements file names packages, so it is an index install.
+# purpose: a requirements file names packages, so it is an index install. Glued to its
+# flag (`-rrequirements.txt`, `--requirement=…`) the same file was dropped as an option and
+# the line passed (outside replay of 0.10.0, 2026-12-27); `GLUED_FILE` puts it back.
+GLUED_FILE = re.compile(r"^(?:-[rc]|--(?:requirement|constraint)=)(\S+)$")
 TAKES_A_VALUE = frozenset(
     {
         "-i",
@@ -435,8 +440,19 @@ TEMPLATE_STEPS = (("uses", re.compile(r"^actions/checkout@[0-9a-f]{40}$")), ("ru
 DOCTOR_RUN = "python3 tools/gates_doctor.py"
 
 
+# A step written as a flow mapping — `- {uses: x@v1}`, `- {name: y, run: z}` — is a step
+# the platform runs and one `STEP` cannot see, so two of them appended to the starting
+# workflow left it counted as untouched and both pinning gates at NA (outside replay of
+# 0.10.0, 2026-12-27). The template has none; one is enough to make the file the project's.
+# `[ \t]*`, not `\s*`: with MULTILINE a `\s*` after `^` walks every blank line below
+# and back again, and 64,000 blank lines took the straight-line test over its clock.
+FLOW_STEP = re.compile(r"^[ \t]*-[ \t]*\{", re.MULTILINE)
+
+
 def _bundles_own(text: str) -> bool:
     """Is this workflow the untouched starting one — a pinned checkout, then the doctor?"""
+    if FLOW_STEP.search(text):
+        return False
     steps = [(kind, value.split(" #")[0].strip()) for kind, value in STEP.findall(text)]
     if len(steps) != len(TEMPLATE_STEPS):
         return False
@@ -464,7 +480,9 @@ def _bundles_own(text: str) -> bool:
 # YAML the platform reads, and every one was misread here (self-audit,
 # 2026-08-31: an alias to an unpinned install exited 0; an alias to a pinned
 # action was reported as `*co`).
-USES = re.compile(r"""^(\s*)-?\s*\{?\s*["']?uses["']?\s*:\s*(.+?)\s*$""")
+# `uses` after other keys of its flow mapping (`- {name: setup, uses: ./…}`) is the same
+# step; the keys before it, up to their last comma, are skipped (2026-12-27).
+USES = re.compile(r"""^(\s*)-?\s*(?:\{(?:[^{}]*?,)?\s*)?["']?uses["']?\s*:\s*(.+?)\s*$""")
 BLOCK = re.compile(r"^[|>][-+]?$")
 ANCHOR = re.compile(r"""^\s*(?:-\s*)?(?:["']?[\w.-]+["']?\s*:\s*)?&([\w-]+)\s+(.+?)\s*$""")
 ALIAS = re.compile(r"^\*([\w-]+)$")
@@ -552,6 +570,8 @@ def _targets(command: str) -> list[str]:
             skip = False
         elif token in TAKES_A_VALUE:
             skip = True
+        elif glued := GLUED_FILE.match(token):
+            found.append(glued.group(1))
         elif not token.startswith("-"):
             found.append(token)
     return found
@@ -863,7 +883,8 @@ def _files_read(root: pathlib.Path) -> list[pathlib.Path]:
 REQUIRE_HASHES_ENV = re.compile(
     r"(?:^|\s)PIP_REQUIRE_HASHES=(?:1|true|yes|on)(?=\s|$)", re.IGNORECASE
 )
-REQUIREMENT_FILE = re.compile(r"(?:^|\s)(?:-r|--requirement)[\s=]+[\"']?([^\s\"']+)")
+# `-r file`, `-rfile`, `--requirement file`, `--requirement=file` — pip reads all four.
+REQUIREMENT_FILE = re.compile(r"(?:^|\s)(?:-r[\s=]*|--requirement[\s=]+)[\"']?([^\s\"']+)")
 HASHED = re.compile(r"--hash[=\s]")
 
 
