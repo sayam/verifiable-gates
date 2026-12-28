@@ -8,6 +8,14 @@ Notable changes to this project. The format follows
 
 ### Fixed
 
+- **`gates-registry-total` says in its `reads:` sentence that it reads the overlay.** The
+  scanner has held the index to the scans the doctor runs off `tools/overlay.json` since the
+  entry below, and the one sentence that says what the rule reads — the catalogue's `reads:`,
+  the scanner's `READS`, the shipped overlay, the skill sheet, the `--rules` transcript and
+  every NA the scanner prints — still named `gates.yaml`, the workflows and the tests alone.
+  Found while writing the pre-cut documents; the five copies moved together, six tests red
+  on the catalogue alone and green once the last copy followed.
+
 - **`logic-knows-no-http` reads the request side by its full dotted name, and a werkzeug
   submodule imported by name.** Two roads, replayed from the 0.10.0 bundle on a synthetic tree
   (2026-12-27) and reproduced here before a line changed. `import flask.globals` then

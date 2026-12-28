@@ -44,7 +44,7 @@ gates-registry-total [baseline]
   rule:       The gate index matches reality in both directions, and every test file is accounted for
   born from:  semgrep was scanning only 71 of 136 files because its scope was declared in two places — an index nothing holds to reality is an index that quietly reports things that are not true · audit round 7 added another field (`guards:` — ADR 0062): a gate that is expensive and has never caught anything has to be able to say *which path* it earns its keep on, or the question "is it still worth it" is answered by feel every time.
   decided by: tools/checks/scan_gates_registry.py
-  reads:      the gate index at gates.yaml (scaffold.json gates_path), the jobs of every workflow under .github/workflows, and the test files under tests
+  reads:      the gate index at gates.yaml (scaffold.json gates_path), the jobs of every workflow under .github/workflows, the scans the doctor runs off tools/overlay.json, and the test files under tests
 image-digest-pinned [baseline]
   rule:       The base image is pinned to a manifest-index digest and Dependabot moves it
   born from:  Pinning with nobody to move it freezes the vulnerabilities in place — the two must always arrive together, and the test enforces that the pair is not separated.
