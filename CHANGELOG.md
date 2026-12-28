@@ -8,6 +8,22 @@ Notable changes to this project. The format follows
 
 ### Fixed
 
+- **`logic-knows-no-http` reads the request side by its full dotted name, and a werkzeug
+  submodule imported by name.** Two roads, replayed from the 0.10.0 bundle on a synthetic tree
+  (2026-12-27) and reproduced here before a line changed. `import flask.globals` then
+  `flask.globals.request.args` passed, because the attribute road read a holder that was a
+  *name* — `flask.request` — and `flask.globals` is an attribute: a chain of attributes is now
+  followed to the name it hangs from before the alias test, on the attribute road and on
+  `getattr(flask.globals, "request")` alike, and the finding names the holder as written. A
+  chain through a call or a subscript (`flask.helpers().request`) is not a module path and is
+  deliberately not read, said in the docstring. And `from werkzeug import wrappers` passed,
+  because an `import … from` was tested by the part after `from` alone, and `werkzeug` is not
+  on the request side: the module is joined to each imported name and the dotted result is
+  tested, so `from werkzeug import wrappers` is reported as the `import werkzeug.wrappers` it
+  is, while `from werkzeug import security` stays clean. Eighteen tests red-then-green — eight
+  red on `main`, ten narrow-side controls green before and after — each guard proved by
+  reverting it alone.
+
 - **`no-debug-entrypoint` judges every debug key of a mapping and reads an annotated
   assignment.** Two literal constants, each replayed from the 0.10.0 bundle on a synthetic
   tree (2026-12-27) and reproduced here before a line changed — and neither among the three

@@ -15,8 +15,14 @@ dotted name — and then `flask.request`. Four more were closed the same day:
 `from flask import globals [as g]` and then `g.request`; the module fetched at
 run time by `importlib.import_module("flask")` or `__import__("flask")`, used on
 the spot or bound to a name; and the attribute spelled as a string,
-`getattr(flask, "request")`. A module name computed at run time, and a symbol
-re-exported by a module of the project's own, are **not** read: neither is in
+`getattr(flask, "request")`. Two more were open until an outside replay of the
+0.10.0 bundle (2026-12-27): the symbol reached by its full dotted name, `import
+flask.globals` and then `flask.globals.request` — the holder of `.request` is an
+attribute, and the road read a name — and a werkzeug submodule imported by name,
+`from werkzeug import wrappers`, which is the module `werkzeug.wrappers` under
+the other spelling. A module name computed at run time, a symbol re-exported by
+a module of the project's own, and a chain through a call or a subscript
+(`flask.helpers().request`) are **not** read: none is a module path written in
 this file, and a rule the tool cannot check must not look like one it checked.
 
 exit 0 = clean or no such directory (N/A) · 1 = findings · 2 = called wrongly
@@ -221,6 +227,21 @@ def _flask_aliases(tree: ast.AST) -> set[str]:
     return bound
 
 
+def _root_name(node: ast.AST) -> str | None:
+    """The name a chain of attributes hangs from — `flask` in `flask.globals.request`.
+
+    The attribute road read `flask.request`, whose holder is an `ast.Name`, and stopped
+    there: `import flask.globals` binds `flask`, and `flask.globals.request.args` — the
+    symbol reached by its full dotted name — had an `ast.Attribute` for a holder and passed
+    while `flask.request` on the next line was reported (an outside replay of 0.10.0,
+    2026-12-27). A chain through a call or a subscript (`flask.helpers().request`) is not a
+    module path and is **not** read: nothing is returned for it.
+    """
+    while isinstance(node, ast.Attribute):
+        node = node.value
+    return node.id if isinstance(node, ast.Name) else None
+
+
 def _reached_by_getattr(node: ast.Call, aliases: set[str]) -> str | None:
     """The request-side symbol a `getattr(flask, "request")` reaches, or nothing.
 
@@ -232,12 +253,26 @@ def _reached_by_getattr(node: ast.Call, aliases: set[str]) -> str | None:
     if len(node.args) < 2:
         return None
     holder, named = node.args[0], node.args[1]
-    reaches_flask = (
-        isinstance(holder, ast.Name) and holder.id in aliases
-    ) or _imports_flask_dynamically(holder)
+    reaches_flask = _root_name(holder) in aliases or _imports_flask_dynamically(holder)
     if not reaches_flask or not isinstance(named, ast.Constant):
         return None
     return named.value if named.value in FORBIDDEN_FLASK_SYMBOLS else None
+
+
+def _modules_imported(node: ast.Import | ast.ImportFrom) -> list[str]:
+    """The modules one import statement may bring in, by their full dotted names.
+
+    `from werkzeug import wrappers` imports the module `werkzeug.wrappers`, exactly as
+    `import werkzeug.wrappers` does — but only the part after `from` was tested against
+    the forbidden modules, and `werkzeug` alone is not one, so it passed while the other
+    spelling was reported (an outside replay of 0.10.0, 2026-12-27). A name after `import`
+    may be a module or a symbol; the dotted result is tested either way, and a symbol's
+    dotted name is simply not in the set. A relative import has no module to join.
+    """
+    if isinstance(node, ast.Import):
+        return [alias.name for alias in node.names]
+    module = node.module or ""
+    return [module, *(f"{module}.{alias.name}" for alias in node.names)]
 
 
 def _import_findings(node: ast.AST, at: str) -> list[str]:
@@ -249,10 +284,7 @@ def _import_findings(node: ast.AST, at: str) -> list[str]:
         if bad:
             found.append(f"{at} from {node.module} import {', '.join(bad)}")
     if isinstance(node, ast.Import | ast.ImportFrom):
-        modules = (
-            [a.name for a in node.names] if isinstance(node, ast.Import) else [node.module or ""]
-        )
-        bad = sorted({m for n in modules if (m := _forbidden_module(n))})
+        bad = sorted({m for n in _modules_imported(node) if (m := _forbidden_module(n))})
         if bad:
             found.append(f"{at} import {', '.join(bad)}")
     return found
@@ -261,8 +293,8 @@ def _import_findings(node: ast.AST, at: str) -> list[str]:
 def _reach_findings(node: ast.AST, aliases: set[str], at: str) -> list[str]:
     """The request side reached through a bound name, a run-time import, or a string attribute."""
     if isinstance(node, ast.Attribute) and node.attr in FORBIDDEN_FLASK_SYMBOLS:
-        if isinstance(node.value, ast.Name) and node.value.id in aliases:
-            return [f"{at} {node.value.id}.{node.attr}"]
+        if _root_name(node.value) in aliases:
+            return [f"{at} {ast.unparse(node.value)}.{node.attr}"]
         # The module fetched and used on the spot, with no name bound to it at all.
         if _imports_flask_dynamically(node.value):
             return [f"{at} an import of flask at run time, then .{node.attr}"]
