@@ -230,14 +230,17 @@ for request-side symbols. The symbol arrives by more roads than
 `from flask import request`: `import flask` then `flask.request`, `from flask import *`,
 `from flask.globals import request`, `import flask.globals as fg` then `fg.request`,
 `import flask.globals` — which binds `flask`, not the dotted name — then
-`flask.request`, and `from flask import globals [as g]` then `g.request`. A module
+`flask.request`, `from flask import globals [as g]` then `g.request`, and the symbol by
+its full dotted name, `import flask.globals` then `flask.globals.request`. A module
 fetched at run time by `importlib.import_module("flask")` or `__import__("flask")` is
 read, used on the spot or bound to a name, and so is the attribute spelled as a string,
 `getattr(flask, "request")`. Werkzeug's own request side counts
-(`werkzeug.wrappers`, `.local`, `.exceptions`, `.routing`) and `werkzeug.security` does
-not; `current_app` is allowed, being bound to the application rather than to a request.
-**Not read**, because neither is in the file: a module name computed at run time, and a
-request-side symbol re-exported by a module of the project's own. An `app/` of Go is
+(`werkzeug.wrappers`, `.local`, `.exceptions`, `.routing`, under either spelling —
+`import werkzeug.wrappers` or `from werkzeug import wrappers`) and `werkzeug.security`
+does not; `current_app` is allowed, being bound to the application rather than to a
+request. **Not read**, because none is a module path written in the file: a module name
+computed at run time, a request-side symbol re-exported by a module of the project's own,
+and a chain through a call or a subscript (`flask.helpers().request`). An `app/` of Go is
 `NA` naming what it looked for, not a pass.
 
 ## delete-means-soft-delete

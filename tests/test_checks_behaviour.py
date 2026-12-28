@@ -4155,6 +4155,75 @@ def test_the_new_service_roads_stay_narrow(
     assert capsys.readouterr().out == ""
 
 
+@pytest.mark.parametrize(
+    ("source", "shapes"),
+    [
+        # VG-32a — the symbol reached by its full dotted name: the holder is an attribute.
+        ("import flask.globals\nargs = flask.globals.request.args\n", ["flask.globals.request"]),
+        ("import flask\nflask.globals.session['u'] = 1\n", ["flask.globals.session"]),
+        ("import flask as fl\nx = fl.globals.g.user\n", ["fl.globals.g"]),
+        (
+            "import flask.globals\nx = getattr(flask.globals, 'request')\n",
+            ["getattr(..., 'request')"],
+        ),
+        # VG-32b — a werkzeug submodule imported by name, with and without an alias.
+        ("from werkzeug import wrappers\n", ["import werkzeug.wrappers"]),
+        ("from werkzeug import wrappers as w\n", ["import werkzeug.wrappers"]),
+        ("from werkzeug import security, exceptions\n", ["import werkzeug.exceptions"]),
+        # The replayed input, both roads in one file.
+        (
+            (
+                "import flask.globals\nargs = flask.globals.request.args\n"
+                "from werkzeug import wrappers\n"
+            ),
+            ["flask.globals.request", "import werkzeug.wrappers"],
+        ),
+    ],
+)
+def test_a_dotted_holder_and_a_submodule_imported_by_name_are_read(
+    tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str], source: str, shapes: list[str]
+) -> None:
+    """An outside replay of the 0.10.0 bundle (2026-12-27, F-0040): `import flask.globals`
+    binds `flask`, and `flask.globals.request.args` — the symbol by its full dotted name — had
+    an attribute for a holder where the road read a name; and `from werkzeug import wrappers`
+    imports the module `werkzeug.wrappers`, which only the `import` statement spelling was
+    tested for. Both exited 0 while the direct forms exited 1."""
+    assert scan_service_layer.main(build(tmp_path, {"app/services/svc.py": source}, SERVICES)) == 1
+    out = capsys.readouterr().out
+    for shape in shapes:
+        assert shape in out
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        # The application side, reached through the dotted holder.
+        "import flask\nx = flask.globals.current_app.config\n",
+        # A look-alike root, and a root that is no alias at all.
+        "import flaskish\nx = flaskish.globals.request\n",
+        "import flask\ndef f(app): return app.ctx.g\n",
+        # A chain through a call or a subscript is not a module path (a BOUNDARY, deliberately).
+        "import flask\nx = flask.helpers().request\n",
+        "import flask\nx = flask.blueprints[0].request\n",
+        "import flask\nx = getattr(flask.helpers(), 'request')\n",
+        # Submodules of werkzeug that are not the request side, a flask submodule by name with
+        # nothing reached through it, and a relative import with no module to join.
+        "from werkzeug import security, utils\n",
+        "import werkzeug\nfrom werkzeug import datastructures\n",
+        "from flask import globals\n",
+        "from . import wrappers\n",
+    ],
+)
+def test_the_dotted_holder_and_submodule_reads_stay_narrow(
+    tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str], source: str
+) -> None:
+    """What the two F-0040 roads must still let pass: the application side by any chain, a
+    root that is not flask, a chain that is not a module path, and the werkzeug modules a
+    service may use."""
+    assert scan_service_layer.main(build(tmp_path, {"app/services/svc.py": source}, SERVICES)) == 0
+    assert capsys.readouterr().out == ""
+
+
 PURGE = {"src_path": "app", "purge_paths": ["app/purge.py"]}
 
 
