@@ -39,7 +39,7 @@ a theory) · **Enforced in the reference** (how one project enforces it today).
 
 **Maps to:** `ssdf:PO.4`
 
-**Reads:** the gate index at gates.yaml (scaffold.json gates_path), the jobs of every workflow under .github/workflows, and the test files under tests
+**Reads:** the gate index at gates.yaml (scaffold.json gates_path), the jobs of every workflow under .github/workflows, the scans the doctor runs off tools/overlay.json, and the test files under tests
 
 ### `gates-carry-red-evidence`
 

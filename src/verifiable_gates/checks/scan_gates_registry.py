@@ -60,7 +60,8 @@ from typing import Any
 # round 22, 2026-09-04): an NA says what the rule reads, and "yet" is not a word in it.
 READS = (
     "the gate index at gates.yaml (scaffold.json gates_path), the jobs of every workflow "
-    "under .github/workflows, and the test files under tests"
+    "under .github/workflows, the scans the doctor runs off tools/overlay.json, and the "
+    "test files under tests"
 )
 _ESCAPED = {
     **{c: f"\\x{c:02x}" for c in (*range(0x20), 0x7F)},
