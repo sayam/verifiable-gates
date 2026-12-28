@@ -83,7 +83,7 @@ sections below already do, said in one place.
 
 | checker | what a finding is about | what a pass does **not** say |
 |---|---|---|
-| `gates-registry-total` | **presence**, both ways — a test file no row claims, a row naming a job that is not there — **and one effect check**: a gate whose job cannot turn the build red, because it has no trigger, an `if: false`, or `continue-on-error: true` | that the tests behind those rows catch anything. Whether a gate has ever gone red is `proved_by`'s question, and this repository holds itself to it in a different file |
+| `gates-registry-total` | **presence**, both ways — a test file no row claims, a row naming a job that is not there — **and one effect check**: a gate whose job or step cannot turn the build red, because the workflow has no trigger, the job or step is `if: false` or `continue-on-error: true`, or every `run:` step of the job is | that the tests behind those rows catch anything. Whether a gate has ever gone red is `proved_by`'s question, and this repository holds itself to it in a different file |
 | `actions-sha-pinned` | **content**: every `uses:` in every workflow and composite action, read as a line | that the commit pinned is one you want. A pin says nothing about which version (`DECISIONS.md` `a-pin-says-nothing-about-which-version`) — an agent once pinned `@v4` to the SHA of v7.0.1, truthfully labelled |
 | `ci-tools-hash-pinned` | **content**: every install line in a workflow, a composite action, or a script a `run:` hands off to | that the lock or hash resolves to something safe, nor that tools arriving another way — a container image, the runner's pre-installed set — are pinned at all |
 | `image-digest-pinned` | **content** (the `FROM` and `COPY --from` lines) **and presence** (a `docker` ecosystem in `.github/dependabot.yml`; a `Dockerfile*` the project never named and git does not ignore) | that the image is free of vulnerabilities. A digest fixes *which* image you get, and the Dependabot half is there because a pin nobody moves freezes what it pinned |
@@ -104,12 +104,25 @@ subject, and the seven that decide a project's code all read the code.
 Reads `gates.yaml` (`gates_path`), the jobs of every workflow under
 `.github/workflows`, and the test files under the tests path (`tests_path`). A
 `tests_path` the project **names** and does not have is a finding, like every other
-configured path; the default `tests`, absent and unnamed, is the quiet half. It
-reads its own direction too: a gate whose job cannot turn the build red — a workflow with no trigger,
-`if: false`, or `continue-on-error: true` — is a finding, because a row nothing can
-fail is a row and nothing else. Each of its findings names the file to open and the
-row to add or change, so the first line a stranger reads points at the second. On a
-fresh install it is the only `pass`: the shipped index has to be true about itself.
+configured path; the default `tests`, absent and unnamed, is the quiet half. It holds
+the index to the scans as well as to the jobs: every gate of kind `scan` the doctor runs
+off `tools/overlay.json` needs a row of its id, so a row taken out of the index is a
+finding and not a quieter run; a rule of kind `suite` needs no row until the project
+writes its test, and a project without `tools/` has no overlay to hold rows to. A
+`kind: test` row is held to a file pytest collects, not to a file that exists.
+
+It reads its own direction too: a gate whose job or step cannot turn the build red is a
+finding, because a row nothing can fail is a row and nothing else. The shapes it judges
+are the unambiguous ones — a workflow with no trigger, a job or a step under `if: false`
+or `continue-on-error: true`, and a `kind: job` row whose job's **every** `run:` step
+carries one of those two (the finding says how many `run:` steps it read and what each
+carried; `uses:` steps are not judged, since an action may be the gate itself, and a job
+with one step that cannot fail beside one that can is left alone). What a `run:` line
+*runs* is not read, by decision: a job that keeps its name and runs `echo` where it ran
+the doctor is the installed record's and the log's to catch, not the index's. Each of its
+findings names the file to open and the row to add or change, so the first line a
+stranger reads points at the second. On a fresh install it is the only `pass`: the
+shipped index has to be true about itself.
 
 ## actions-sha-pinned
 
@@ -117,8 +130,10 @@ Reads the `uses:` steps of every workflow and of every composite action a workfl
 names with `uses: ./<path>`, wherever it lives, folded or not. It judges both halves
 of its title: a floating tag is a finding, and so is a commit SHA with no version
 comment beside it — a pin nobody can read or move. A `docker://` digest needs no
-comment. A `uses:` folded onto the next line is read from that line. The YAML forms
-both pinning checkers read are the table under `ci-tools-hash-pinned`.
+comment. A `uses:` folded onto the next line is read from that line, and a `uses` that
+is not the first key of its step (`- {name: Extra, uses: x@v1}`) is the step all the
+same, in a workflow and in a composite action alike. The YAML forms both pinning
+checkers read are the table under `ci-tools-hash-pinned`.
 
 ## ci-tools-hash-pinned
 
@@ -134,7 +149,7 @@ judged: a `name:` or an `env:` that quotes the command is prose.
 | Judged | Left alone | Why |
 |---|---|---|
 | `pip install …` | `--require-hashes` as an argument of the install itself, quoted or not · `PIP_REQUIRE_HASHES=1` on the command or in the step's own `env:` · a requirements file whose every line carries a `--hash=` | pip requires hashes in each of those cases on its own |
-| `pip install …` | `--no-index` · a wheel installed with `--no-deps` | fetch nothing |
+| `pip install …` | `--no-index` · a **local** wheel installed with `--no-deps` — one named by URL is fetched, and judged | fetch nothing |
 | `pipx install …`, `uv tool install`, `uv tool run`, `uv add`, `uvx`, `uv run --with`, `poetry add`, `pdm add`, `pipenv install` | `uv run --locked`, `uv sync --locked`, `uv build` | install from a lock |
 | `pip wheel`, `python -m build` | held to `--no-build-isolation` | both build in an isolated environment that fetches |
 | `npm install`, `npm exec`, `npx`, `yarn add`, `yarn global add`, `yarn dlx`, `pnpm add`, `pnpm dlx` | `npm ci`, `yarn install --immutable`, `pnpm install --frozen-lockfile` — install from a lock · `npx --no`, `npm exec --no`, `pnpm exec`, `yarn exec` — run the installed copy and refuse to fetch | |
@@ -160,23 +175,31 @@ when it is not there. Go, Cargo and Gem installs are not judged (`DECISIONS.md`
 
 | Form | Read as |
 |---|---|
-| `uses :` (space before the colon) · `- {uses: …}` (flow mapping) | a step |
+| `uses :` (space before the colon) · `- {uses: …}` (flow mapping) · `- {name: …, uses: …}` (the key not first) | a step |
 | `"run":` (quoted key) | a step |
 | `run: *cmd`, `uses: *co` — an alias of an anchor set anywhere in the file | the anchored value, with the anchor's version comment |
 | `!!str` (tagged value) | the string |
 | a plain, quoted or folded (`>`) scalar that continues onto the next line | one line — YAML joins with a space before the shell sees it |
 | a literal block (`\|`) | its lines kept apart |
 | `uses` under `with:` | an input, not a step |
+| `-rrequirements.txt`, `--requirement=…`, `-c…` — a file glued to its flag | the option pip reads, so the install it names is judged (and clean when every line of the file carries a `--hash=`) |
 
 ## image-digest-pinned
 
 Reads the `FROM` lines of the root Dockerfile (`dockerfiles`) and
 `.github/dependabot.yml` for a `docker` ecosystem. A base image pinned with nobody to
 move it freezes the vulnerabilities in place, so the digest and the Dependabot entry
-must arrive together. A `Dockerfile*` the project has but never named in
-`scaffold.json` is a finding, not "no Dockerfile" — unless the project's own git
-ignores it, which is how a vendored copy under `node_modules/` stays somebody
-else's file (`DECISIONS.md` `the-sweep-asks-git-what-is-not-yours`).
+must arrive together. The Dependabot file is read as Dependabot reads it, with YAML
+comments blanked first: a one-line `# package-ecosystem: docker` is no mover, and a
+real entry with a note behind it is one. A stage name (`FROM … AS build`) excuses a
+`FROM` or `COPY --from` only **below** the line that declares it, which is what the
+reference gives the name to; `FROM one AS one` is judged as the image it pulls.
+Whenever the project has not written `dockerfiles` down, every `Dockerfile*` in the
+tree is swept, the root one included: a `Dockerfile*` the project has but never named
+is a finding, not "no Dockerfile" — unless the project's own git ignores it, which is
+how a vendored copy under `node_modules/` stays somebody else's file (`DECISIONS.md`
+`the-sweep-asks-git-what-is-not-yours`). A project that wants the other files left
+alone names its Dockerfiles.
 
 ## csp-no-inline
 
@@ -184,9 +207,14 @@ Reads `.html`, `.htm`, `.jinja`, `.jinja2` and `.j2` templates under the templat
 path, the way a browser does: `ONCLICK=`, `STYLE=` and a `<style>` element in any
 case, split over lines or not (the `=` on the line after the name too), with comments
 blanked first (one that never closes runs to the end of the file), and entities inside
-an attribute value decoded before the scheme is read (`&#106;avascript:`). A templates
-directory that holds no file of these kinds — `.ejs`, say — is `NA` naming what it
-looked for.
+an attribute value decoded before the scheme is read (`&#106;avascript:`). The
+attribute reads — `on*=`, `style=`, `javascript:` — happen **inside a tag** and nowhere
+else, a tag read from `<name` to its `>` with a `>` inside a quoted value not ending it,
+so `<p>Set style=compact in preferences.</p>` is prose and stays clean. `src` is read as
+its own word: `<script data-src="…">` with a body is an inline script, not an external
+one. Only what an entity produced is dropped from a value, never the file's own
+newline, so a finding's line is the file's line. A templates directory that holds no
+file of these kinds — `.ejs`, say — is `NA` naming what it looked for.
 
 What it reads is the surface a browser's own policy governs, which is the half
 `'unsafe-inline'` allows. The attribute families a JavaScript framework evaluates for
@@ -209,7 +237,12 @@ before the run. Flask's config is set by a method as often as by a subscript, so
 same switch and are read; so is `setattr(app, "debug", True)`, which is
 `app.debug = True` spelled as a call. A mapping the file binds to a literal once and
 then splats — `opts = {"debug": True}` followed by `app.run(**opts)` — is resolved to
-that literal. It also reads a truthy literal sitting in a **default** —
+that literal, and **every** debug key of a splatted mapping is judged, with the last
+value a repeated key keeps, as Python keeps it: `{"debug": False, "use_debugger": True}`
+opens the console and `{"debug": True, "debug": False}` does not. An annotated
+assignment is an assignment wherever one is read — `app.debug: bool = True`, `opts:
+dict = {"debug": True}`, and `opts["debug"]: bool = False` as a change after binding;
+a bare annotation binds nothing. It also reads a truthy literal sitting in a **default** —
 `run(debug=os.environ.get("DEBUG", True))`, `os.getenv("DEBUG", 1)`,
 `... or True` — because that is a debug console on every machine where the
 variable is unset.
@@ -272,7 +305,13 @@ session or query returned by a call, one rebound, one reached through `getattr`,
 Reads the `.md` records and the `README.md` index under the ADR path (`adr_path`). It
 reports two records sharing a number as well as a gap, and a supersession recorded in
 one direction only. Records that exist with no `README.md` index is a finding; no ADR
-directory at all is `NA`.
+directory at all is `NA`. The index is held by its **links**, not only by its numbers:
+each entry's target is looked for, and one that is gone, one that is there but is not
+the record of the row's number, and one listed twice are each a finding naming what a
+reader would click. A target with a scheme is not judged; a fragment or a query is
+dropped before looking. A record is a record by the same test in both reads — the
+`.md` suffix compared without regard to case — so `0006-upper.MD` is as visible to
+the directory as it is to the index.
 
 The index **and the records** are read with **fenced code blocks and HTML comments
 blanked out**: a fence shows a reader what an entry looks like and a comment is an entry
