@@ -179,6 +179,19 @@ Notable changes to this project. The format follows
 
 ### Changed
 
+- **Ten evidence refs past the platform's log retention point at what still answers.** The
+  weekly reader `proved_by_refs` answered 410 — *the run exists but its log is gone* — for
+  six `run/N` refs in `gates.yaml` and four in the `held_on` of three practices (2026-12-28;
+  posture had been red since 2026-10-03 on a token, and the expiry under it was not seen
+  until a cut asked). Each is rewritten to what carries the same proof and does not expire:
+  the pull request whose checks the run was (`pr/46`, `pr/64`, `pr/71`, `pr/147`), the
+  commit on `main` a posture dispatch ran on (`commit/dd27f58`, `commit/994b6cf`), and for
+  the four release runs — `held_on` admits `pr/N` or `run/N` only — the pull request that cut
+  the release (`pr/282`, `pr/302`, `pr/312`, `pr/319`), said plainly: a cut pull request
+  carries the release's section, not the post-release transcript, which lives with the
+  release run and the owner's record. The shipped overlay carries the same three practices
+  and moved with them. No row was re-decided; `gates.yaml` names the same defects.
+
 - **The skill's trigger is bound to a project that has the bundle.** The `description` of
   `skills/verifiable-gates/SKILL.md` — the one text an agent reads to decide whether to load the
   skill — bound only its first clause to a project with `tools/gates_doctor.py`; read literally,

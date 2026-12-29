@@ -225,7 +225,7 @@ practices:
       the tag ever tried the documents against what the release had actually put on the
       index, so the first person to find out would have been a stranger.
     held_by: reading
-    held_on: [run/33960735354, run/34003278676, run/34013666112]
+    held_on: [pr/282, pr/302, pr/312]
     apply: >-
       After every tag, before the release is called done: install the published artefact
       into a fresh environment and run the documents' own commands from it; open the page
@@ -245,7 +245,7 @@ practices:
       reader on the releases page is given.
     held_by: tool
     tool: release_body.py
-    held_on: [run/33960735354, run/34003278676, run/34013666112]
+    held_on: [pr/282, pr/302, pr/312]
     apply: >-
       Extract the section into a file before the runbook is handed over and publish with
       that file, never from the tag message and never from the platform's own commit list.
@@ -264,7 +264,7 @@ practices:
       post-release check had ever asked what a reader is served rather than what the source
       says.
     held_by: reading
-    held_on: [run/34003278676, run/34013666112, run/34031741928]
+    held_on: [pr/302, pr/312, pr/319]
     apply: >-
       After every release, fetch each badge through whatever proxy the page a reader opens
       puts in front of it, and record what it says with its cache headers. Know which badges
