@@ -6,6 +6,18 @@ Notable changes to this project. The format follows
 
 ## [Unreleased]
 
+### Changed
+
+- **The release attests its SBOM with `actions/attest`.** The v0.10.1 release run printed
+  *actions/attest-sbom has been deprecated, please use actions/attest instead* on the step that
+  attaches the CycloneDX SBOM to the wheel. The step now uses `actions/attest` (v4.2.2, pinned
+  by commit like every action here) with the same two inputs, `subject-path` and `sbom-path`;
+  that action's SBOM mode is documented as the attestation `attest-sbom` made. The verify step
+  that reads the attestation back by predicate type is unchanged. Checked here: the pin resolves
+  to the tag it names and both inputs exist in that tag's `action.yml`. Not checked here, and
+  said so: the step runs only on a release, so the next cut's post-release check is where the
+  predicate type is read back from the registry.
+
 ## [0.10.1] - 2026-12-29
 
 A patch: every entry below is a fix, a correction of a sentence to what the code does, or a
