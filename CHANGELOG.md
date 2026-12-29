@@ -6,6 +6,24 @@ Notable changes to this project. The format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- **Four sentences the bundle prints or ships about itself now hold.** From the 0.10.0
+  outside round, each replayed on a synthetic tree (2026-12-27, F-0046), by the owner's word
+  on which way each goes. Code to the sentence: `scaffold.json.default` promises *a value of
+  the wrong shape is a finding that names the key*, and `"preflight_jobs": "scans"` passed the
+  doctor because the only shape check lived in `preflight.py`, which the doctor does not run —
+  the doctor's own `scaffold.json` finding now covers it, and its heading and SARIF rule say
+  *a key no scanner reads, or a value of the wrong shape*; `--working` promises each practice
+  names *the pull requests it held on* and printed none of the `held_on` ids the manifest
+  carries — each practice now prints a `held on:` line. Sentence to the code: the scaffold
+  comment says that a `purge_paths` pattern matching no module exempts nothing and is not
+  reported (the exception to *a path you write here and do not have is a finding*), and the
+  starting workflow's comment says the bundle ships only `scan` gates and what the doctor's
+  last line counts, instead of speaking of `suite` gates it does not ship. Two tests red first,
+  three controls green throughout, each guard proved by reverting it alone. The fifth
+  sentence of the item, `--root` on the scanners, is F-0025 and is not here.
+
 ### Changed
 
 - **Three decisions written where the scanners stop.** From the 0.10.0 outside round, by the
