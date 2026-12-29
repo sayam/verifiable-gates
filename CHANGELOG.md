@@ -6,6 +6,30 @@ Notable changes to this project. The format follows
 
 ## [Unreleased]
 
+## [0.10.1] - 2026-12-29
+
+A patch: every entry below is a fix, a correction of a sentence to what the code does, or a
+register pointed at what still answers — no new rule, no new mechanism, and the exit contract,
+the SARIF rule ids and the shipped index are what 0.10.0 published. It is the release the first
+outside round against the 0.10.0 bundle asked for: forty-seven findings from three projects
+using the bundle in earnest, every one replayed on a synthetic tree against the bundle as
+shipped before a line changed, grouped by cause into sixteen items, and the twelve that were a
+wrong **pass** over a real defect fixed here, one pull request each, each guard proved by
+reverting it alone. A consumer who changes nothing may see a scanner go red where it was
+green — on a `uses:` that was not its step's first key, a `flask.globals.request` behind a
+dotted holder, a Dockerfile read past a YAML comment, an `on*=` inside a tag, a debug key
+under a splatted mapping, an index row that links to the wrong record, a scan the doctor runs
+with no row in the index. Each of those is a defect the scanner was published to catch and did
+not; the red is the bundle starting to say so.
+
+The documents moved first, in their own pull request, and the one sentence that says what the
+registry scanner reads now names the overlay it has read since the round. Ten evidence refs
+whose run logs had passed the platform's retention window point at the pull request or commit
+that carries the same proof. The decisions whose clocks ran out in the round were re-decided on
+their dates. What the round also found and this release does not do is written as feedback
+items, not as code: the open ones are held in the owner's register, and the next release says
+which of them it took.
+
 ### Fixed
 
 - **`gates-registry-total` says in its `reads:` sentence that it reads the overlay.** The
@@ -4231,7 +4255,8 @@ order it happened.
 - **`gates.yaml`, deliberately empty.** This repository will not list a gate
   before the thing that enforces it exists.
 
-[Unreleased]: https://github.com/sayam/verifiable-gates/compare/v0.10.0...HEAD
+[Unreleased]: https://github.com/sayam/verifiable-gates/compare/v0.10.1...HEAD
+[0.10.1]: https://github.com/sayam/verifiable-gates/releases/tag/v0.10.1
 [0.10.0]: https://github.com/sayam/verifiable-gates/releases/tag/v0.10.0
 [0.9.0]: https://github.com/sayam/verifiable-gates/releases/tag/v0.9.0
 [0.8.0]: https://github.com/sayam/verifiable-gates/releases/tag/v0.8.0
