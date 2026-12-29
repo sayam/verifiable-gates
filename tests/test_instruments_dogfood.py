@@ -399,7 +399,9 @@ def test_the_release_job_verifies_both_ways_before_it_attaches_anything() -> Non
     names = [str(s.get("name") or s.get("uses") or s.get("run")) for s in steps]
     verify = next(s for s in steps if "verify in both directions" in str(s.get("name")))
     attach = next(s for s in steps if "attach the wheel" in str(s.get("name")))
-    attests = [s for s in steps if "actions/attest-" in str(s.get("uses"))]
+    # `actions/attest-build-provenance` and `actions/attest` (the SBOM step, moved off the
+    # deprecated `actions/attest-sbom` after v0.10.1): the prefix without the dash reads both.
+    attests = [s for s in steps if "actions/attest" in str(s.get("uses"))]
 
     assert len(attests) == 2, names
     assert all("@" in str(s["uses"]) and len(str(s["uses"]).split("@")[1]) == 40 for s in attests)
