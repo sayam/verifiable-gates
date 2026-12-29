@@ -263,9 +263,9 @@
       "born_from": "L-0178 · 2026-09-05 · A version was attested, verified, uploaded and listed — every automated step green — and could not run the quickstart it shipped with. Nothing after the tag ever tried the documents against what the release had actually put on the index, so the first person to find out would have been a stranger.",
       "held_by": "reading",
       "held_on": [
-        "run/33960735354",
-        "run/34003278676",
-        "run/34013666112"
+        "pr/282",
+        "pr/302",
+        "pr/312"
       ],
       "apply": "After every tag, before the release is called done: install the published artefact into a fresh environment and run the documents' own commands from it; open the page each host renders and fetch every link and image it shows a reader; read the release notes back and compare them with the section they were cut from. A red here is a blocker, not a note — say so in the same breath as the release, and let the fix be the next change. Record what was run, what it answered, and what could not be run here."
     },
@@ -276,9 +276,9 @@
       "held_by": "tool",
       "tool": "release_body.py",
       "held_on": [
-        "run/33960735354",
-        "run/34003278676",
-        "run/34013666112"
+        "pr/282",
+        "pr/302",
+        "pr/312"
       ],
       "apply": "Extract the section into a file before the runbook is handed over and publish with that file, never from the tag message and never from the platform's own commit list. Read the body back afterwards and compare it with the section on disk, folding the carriage returns the platform stores — without that fold a body that matches reports every line different, which is a check that cannot tell wrong from wrong line endings. Releases from before the convention go in a register that can only shrink."
     },
@@ -288,9 +288,9 @@
       "born_from": "L-0197 · 2026-09-05 · An hour after a release was published the repository page still showed the previous version's badge. The image host had the new one; the copy served through the host's own image proxy was old, on a cache miss, and nothing in the post-release check had ever asked what a reader is served rather than what the source says.",
       "held_by": "reading",
       "held_on": [
-        "run/34003278676",
-        "run/34013666112",
-        "run/34031741928"
+        "pr/302",
+        "pr/312",
+        "pr/319"
       ],
       "apply": "After every release, fetch each badge through whatever proxy the page a reader opens puts in front of it, and record what it says with its cache headers. Know which badges should move and which are static, and know each one's window. Inside the window the honest report names both answers — the source says the new version, the proxy is still serving the old one, its window is N hours. **After** the window has passed, a stale value is a finding and not a wait: it means the badge's own source is wrong."
     }

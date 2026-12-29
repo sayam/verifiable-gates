@@ -238,7 +238,7 @@ gates:
           two agree — with the scanner's own verdict overridden by `|| true` so the
           decider is the one that decides.
       - kind: ci-red
-        ref: run/33266155590
+        ref: pr/71
         date: 2026-08-30
         caught: >-
           The job's first live red, on the throwaway pull request #71: an exemption
@@ -289,7 +289,7 @@ gates:
       shape; Dependabot is skipped, since a bump carries no copyright.
     proved_by:
       - kind: ci-red
-        ref: run/33262135008
+        ref: pr/64
         date: 2026-08-29
         caught: >-
           The pull request that added the job was opened without the line on
@@ -603,7 +603,7 @@ gates:
       directions — the same shape as the advisory register.
     proved_by:
       - kind: ci-red
-        ref: run/33244862480
+        ref: pr/46
         date: 2026-08-29
         caught: >-
           A throwaway pull request (#46, closed unmerged) planted `eval()` over
@@ -631,7 +631,7 @@ gates:
       explain.
     proved_by:
       - kind: ci-red
-        ref: run/33244862480
+        ref: pr/46
         date: 2026-08-29
         caught: >-
           A throwaway pull request (#46, closed unmerged) first committed the
@@ -852,7 +852,7 @@ gates:
           answered 404 both ways and the platform never changed, which two green
           runs would have hidden had the state not been read back each time.
       - kind: ci-red
-        ref: run/33282261202
+        ref: commit/dd27f58
         date: 2026-08-30
         caught: >-
           Both directions, live, for the four switches added that day:
@@ -861,7 +861,7 @@ gates:
           all 16 switches holding (run 33282291263). The custodian's fine-grained
           token reads the Actions policy and the alerts switch.
       - kind: ci-red
-        ref: run/33289361339
+        ref: commit/994b6cf
         date: 2026-08-30
         caught: >-
           The selected-actions detail, both ways live: a pattern `*` put under
@@ -3945,7 +3945,7 @@ gates:
       characters, one over the limit — and held the pull request until it was rewritten.
     proved_by:
       - kind: ci-red
-        ref: run/33367065649
+        ref: pr/147
         date: 2026-08-31
         caught: >-
           The same catch, later and still readable: on the branch `fix/yaml-shapes-read` the
