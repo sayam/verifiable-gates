@@ -8,6 +8,14 @@ Notable changes to this project. The format follows
 
 ### Changed
 
+- **Three decisions written where the scanners stop.** From the 0.10.0 outside round, by the
+  owner's word (2026-12-27): `write-scanner-reads-session-delete` now names the two-line
+  `.delete(` call it does not see and the parameter named like a file-wide session alias it
+  does read (F-0041); two new rows say that `lint_commits` holds no merge commit to anything,
+  hand-written ones included, and that its type list and lower case are this repository's
+  convention and stricter than Conventional Commits 1.0.0 (F-0044). Each row carries what
+  would expire it and a revisit date; the tool's docstrings point at the rows.
+
 - **The release attests its SBOM with `actions/attest`.** The v0.10.1 release run printed
   *actions/attest-sbom has been deprecated, please use actions/attest instead* on the step that
   attaches the CycloneDX SBOM to the wheel. The step now uses `actions/attest` (v4.2.2, pinned

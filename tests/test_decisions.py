@@ -189,6 +189,10 @@ HELD = {
     # line it names; the two differ where the value was written somewhere else.
     "a-finding-prints-what-was-decided": "2027-02-28",
     "the-skill-fires-where-the-bundle-is": "",
+    # 2026-12-29: F-0044 (the 0.10.0 outside round, Q2) — two reads lint_commits does not do,
+    # and why, written as rows rather than widened.
+    "merge-commits-are-not-linted": "2027-06-30",
+    "commit-types-are-this-repositorys-convention": "2027-06-30",
 }
 
 # The rows whose `expires when` is `Never` — an expiry rewritten to "Never" was
