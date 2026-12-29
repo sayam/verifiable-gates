@@ -8,6 +8,19 @@ Notable changes to this project. The format follows
 
 ### Fixed
 
+- **Every scanner takes `--root`, as the doctor's docstring has promised since 0.1.7.**
+  `tools/gates_doctor.py` says every other tool in the bundle takes `--root`, and each of
+  the nine scanners answered `--root .` with its usage line and exit 2 — measured on a fresh
+  install on 2026-10-04 and again on 2026-12-29 (F-0025; VG-43 of the 0.10.0 outside round).
+  By the owner's word the code moves to the sentence: a scanner now reads its project as
+  `<root>`, `--root DIR` or `--root=DIR`, the two spellings answer with one report, and a
+  root named twice is a misuse (exit 2, the usage line), as it is at the doctor. The
+  docstring itself now says exactly which tools that is — the scanners and `preflight.py`;
+  `lint_commits.py` and `check_issue_handoff.py` read a commit or a pull request, not a
+  tree. Held by `tests/test_checks_behaviour.py`, which runs each shipped file as a file
+  from a directory that is not the project, so a flag parsed and ignored would show; three
+  mutations behaved. The parser is two small functions rather than one, because the first
+  shape moved the repository's complexity average from A to B and the xenon ratchet said so.
 - **Four sentences the bundle prints or ships about itself now hold.** From the 0.10.0
   outside round, each replayed on a synthetic tree (2026-12-27, F-0046), by the owner's word
   on which way each goes. Code to the sentence: `scaffold.json.default` promises *a value of

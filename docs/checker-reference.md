@@ -66,7 +66,8 @@ The catalogue this bundle comes from names more rules; only these are decided he
 ```
 
 Every checker is a single stdlib-only Python file, run as `python3 <scanner> <root>`
-by a project that has installed nothing else; none imports a network module, and
+(or `--root DIR`, the spelling the doctor and `preflight.py` take) by a project that
+has installed nothing else; none imports a network module, and
 `tests/test_checks_are_standalone.py` holds that. Each exits 0 clean, 1 with
 findings, 2 when it could not answer. A path below is the default `scaffold.json`
 carries; the project moves it there.

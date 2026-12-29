@@ -984,7 +984,10 @@ def test_a_body_edit_reruns_the_checks_that_read_the_body() -> None:
 # 133 → 134 on 2026-10-22: one `S603` in `tests/test_lint_commits.py`, for the bash that
 # runs the CI block's trailer regex on each body the module judges — the third half of
 # the commit gate held the way the subject and sign-off halves already were.
-SUPPRESSED_LINES = 134  # every one with a reason; a new one moves this number, visibly
+# 134 → 136 on 2026-12-29: two in `tests/test_checks_behaviour.py` for the `--root` tests
+# (F-0025) — one `S603` for a scanner run as a file under `sys.executable`, one `SLF001`
+# for the private parser the test reads in-process so coverage sees it.
+SUPPRESSED_LINES = 136  # every one with a reason; a new one moves this number, visibly
 
 
 def test_every_job_in_our_own_workflows_declares_a_time_budget() -> None:

@@ -1473,9 +1473,10 @@ def test_a_clean_run_returns_zero_in_process(
 
 # ---------------------------------------------------------------- --root, like the other tools
 #
-# Every other tool here takes `--root`. The re-audit's operator typed it at the
-# doctor and got a usage error (round 18, 2026-08-30). The flag is an alias for
-# the positional, and the two must answer alike.
+# `preflight.py` takes `--root`, and since 2026-12-29 so does every scanner
+# (F-0025; `tests/test_checks_behaviour.py` holds those). The re-audit's operator
+# typed it at the doctor and got a usage error (round 18, 2026-08-30). The flag is
+# an alias for the positional, and the two must answer alike.
 #
 # The tests below point the doctor at a project that is NOT the one above its
 # bundle. That is deliberate: a `--root` that parsed but was ignored would fall
