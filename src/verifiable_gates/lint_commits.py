@@ -68,6 +68,9 @@ __all__ = [
 # out", which points at the wrong place.
 LOCAL_TIMEOUT_SECONDS = 60
 
+# This list, and lower case only, are this repository's convention — stricter than the
+# specification, which is case-insensitive and open to other types (`DECISIONS.md`
+# `commit-types-are-this-repositorys-convention`).
 TYPES = "feat|fix|docs|style|refactor|perf|test|build|ci|chore|revert"
 TITLE = re.compile(rf"^({TYPES})(\([\w./-]+\))?!?: \S.{{0,70}}$")
 MAX_TITLE = 72
@@ -219,7 +222,9 @@ def commits_in_range(rev_range: str) -> list[tuple[str, str, str]]:
     button turn this gate red every time, with nobody having typed anything
     wrong — which teaches people to reach for `--no-verify`. A repository with
     linear history required will not take one onto its default branch anyway, so
-    it exists only on the branch.
+    it exists only on the branch. A merge a person writes by hand, with `-m` and no
+    sign-off, is the case this does not cover (`DECISIONS.md`
+    `merge-commits-are-not-linted`).
     """
     try:
         out = subprocess.run(  # noqa: S603 — input comes from CI or the developer, not a user
