@@ -1,9 +1,10 @@
 # The starting workflow for a project that installs this bundle. `install.py`
 # writes it to .github/workflows/gates.yml and never overwrites it after that.
 #
-# This is a *starting point, not a ceiling*: the gates of kind `suite` in
-# tools/overlay.json need tests the project writes itself, and they are reported
-# as pending on every run until it does.
+# This is a *starting point, not a ceiling*: the bundle ships only gates of kind
+# `scan`, which this job runs. A gate of kind `suite` in tools/overlay.json would need
+# tests the project writes itself; the doctor's last line counts such gates as waiting
+# on this project's own tests — 0 as shipped — and never folds them into the passes.
 name: gates
 
 on:

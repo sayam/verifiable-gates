@@ -2533,7 +2533,7 @@ def test_the_waiver_roads_in_process(
     )
     code, out, log = run()
     assert code == 1
-    assert "[found] scaffold.json — a key no scanner reads" in out
+    assert "[found] scaffold.json — a key no scanner reads, or a value of the wrong shape" in out
     assert "  waived: 1 finding under the waiver" in out
     assert "waived: 1 finding under 3 waivers" in out
     assert "csp-no-inline until 2999-12-31, decided by the maintainer" in out
@@ -3951,6 +3951,12 @@ def test_an_install_without_the_flag_leaves_a_ledger_that_is_there(
     assert (project / ".local" / "LESSONS.md").read_text(encoding="utf-8") == "## L-0001 — mine\n"
 
 
+def _practices() -> list[dict[str, Any]]:
+    """The working catalogue's practices, read off `working.yaml` for the test to compare."""
+    text = (ROOT_OF_REPO / "working.yaml").read_text(encoding="utf-8")
+    return list(yaml.safe_load(text)["practices"])
+
+
 def test_the_doctor_prints_the_practices_and_says_they_are_off(installed: pathlib.Path) -> None:
     """Read off the installed manifest, like `--rules`. It judges nothing and exits 0."""
     done = run_doctor(installed, "--working")
@@ -3960,6 +3966,10 @@ def test_the_doctor_prints_the_practices_and_says_they_are_off(installed: pathli
     assert "no-ai-trailers" in done.stdout
     assert "held by:   tool — lint_commits.py" in done.stdout
     assert "held by:   reading" in done.stdout
+    # The preamble promises "the pull requests it held on"; until F-0046 (VG-39) none
+    # of the `held_on` ids the manifest carries was printed.
+    held_on = next(p["held_on"] for p in _practices() if p["id"] == "no-ai-trailers")
+    assert f"held on:   {', '.join(held_on)}" in done.stdout
     assert "Off here: no .local/LESSONS.md" in done.stdout
     assert done.stderr == ""
 
@@ -4462,7 +4472,10 @@ def test_a_key_no_scanner_reads_is_a_finding_that_names_the_nearest_one(
     _scaffold_with(installed, templates_pth="app/templates")
     done = run_doctor(installed)
     assert done.returncode == 1
-    assert "[found] scaffold.json — a key no scanner reads" in done.stdout
+    assert (
+        "[found] scaffold.json — a key no scanner reads, or a value of the wrong shape"
+        in done.stdout
+    )
     assert (
         "scaffold.json names templates_pth, which no scanner reads — did you mean templates_path?"
         in done.stdout
@@ -4491,6 +4504,31 @@ def test_the_files_own_comments_and_the_keys_read_are_not_findings(
     done = run_doctor(installed)
     assert "[found] scaffold.json" not in done.stdout
     assert "no scanner reads" not in done.stdout
+
+
+def test_a_preflight_jobs_value_of_the_wrong_shape_is_a_finding_that_names_the_key(
+    installed: pathlib.Path,
+) -> None:
+    """`scaffold.json.default` promises *a value of the wrong shape is a finding that names
+    the key*; `"preflight_jobs": "scans"` passed the doctor, because the key check read
+    names only and the shape check lived in `preflight.py`, which the doctor does not run
+    (F-0046, VG-37, replayed from the 0.10.0 bundle 2026-12-27). The doctor now says it."""
+    _scaffold_with(installed, preflight_jobs="scans")
+    done = run_doctor(installed)
+    assert done.returncode == 1, done.stdout
+    assert "[found] scaffold.json" in done.stdout
+    assert 'preflight_jobs is "scans", which is not a list of job names' in done.stdout
+    assert "scaffold.json" in gates_doctor.check_scaffold_keys(installed)[0]
+
+
+@pytest.mark.parametrize("value", [["scans"], [], ["lint", "test"]])
+def test_a_preflight_jobs_list_of_names_is_the_right_shape(
+    installed: pathlib.Path, value: list[str]
+) -> None:
+    _scaffold_with(installed, preflight_jobs=value)
+    done = run_doctor(installed)
+    assert "[found] scaffold.json" not in done.stdout, done.stdout
+    assert "not a list of job names" not in done.stdout
 
 
 def test_a_scaffold_that_is_not_a_configuration_gets_no_key_finding_on_top(
@@ -4606,12 +4644,13 @@ def test_the_doctor_prints_and_carries_the_key_finding_in_process(
     manifest = str(installed / "tools" / "overlay.json")
     assert gates_doctor.main([str(installed), "--manifest", manifest, "--sarif", str(out)]) == 1
     said = capsys.readouterr().out
-    assert "[found] scaffold.json — a key no scanner reads" in said
+    assert "[found] scaffold.json — a key no scanner reads, or a value of the wrong shape" in said
     assert "found problems in 1 gates: scaffold.json" in said
     run = json.loads(out.read_text(encoding="utf-8"))["runs"][0]
-    assert {"id": "scaffold.json", "shortDescription": {"text": "a key no scanner reads"}} in run[
-        "tool"
-    ]["driver"]["rules"]
+    assert {
+        "id": "scaffold.json",
+        "shortDescription": {"text": "a key no scanner reads, or a value of the wrong shape"},
+    } in run["tool"]["driver"]["rules"]
 
 
 # ------------------------------------------------ every SARIF result lands somewhere

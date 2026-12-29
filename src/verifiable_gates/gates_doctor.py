@@ -462,6 +462,10 @@ SCAFFOLD_KEYS = frozenset(
 )
 
 
+# The doctor's own finding about `scaffold.json`, as the report and the SARIF rule say it.
+SCAFFOLD_FINDING = "a key no scanner reads, or a value of the wrong shape"
+
+
 def check_scaffold_keys(root: pathlib.Path) -> list[str]:
     """Every key in `scaffold.json` that no scanner reads, as finding lines.
 
@@ -472,6 +476,13 @@ def check_scaffold_keys(root: pathlib.Path) -> list[str]:
     place and the tool looking at another, so it is a finding, and it names the nearest
     key the bundle does read. Keys starting with `_` are the file's own comments. A file
     that cannot be read as a configuration is left to the scanners, which say so.
+
+    And one value's **shape**: `preflight_jobs` is a list of job names, and the only reader
+    of it, `preflight.py`, runs on a developer's machine, not under the doctor — so
+    `"preflight_jobs": "scans"` passed every doctor run while the configuration's own
+    comment promised *a value of the wrong shape is a finding that names the key* (F-0046,
+    VG-37, replayed from the 0.10.0 bundle 2026-12-27). Every other key's shape is judged
+    by the scanner that reads it; this one has no scanner, so the doctor says it here.
     """
     path = root / "scaffold.json"
     if not path.is_file():
@@ -492,6 +503,15 @@ def check_scaffold_keys(root: pathlib.Path) -> list[str]:
             f"scaffold.json names {key}, which no scanner reads{hint} — every scanner "
             "answered from its default instead; the keys the bundle reads are "
             + ", ".join(sorted(SCAFFOLD_KEYS))
+        )
+    declared = config.get("preflight_jobs")
+    if declared is not None and not (
+        isinstance(declared, list) and all(isinstance(job, str) for job in declared)
+    ):
+        lines.append(
+            f"scaffold.json: preflight_jobs is {json.dumps(declared)[:40]}, which is not a"
+            " list of job names — preflight reads it as a list, and a string would be walked"
+            " one character at a time"
         )
     return lines
 
@@ -756,7 +776,7 @@ def _before_the_scans(
     outcomes: list[Outcome] = []
     unread = check_scaffold_keys(root)
     if unread:
-        print("[found] scaffold.json — a key no scanner reads")
+        print(f"[found] scaffold.json — {SCAFFOLD_FINDING}")
         print("\n".join(unread))
         failed.append("scaffold.json")
         outcomes.append(("scaffold.json", "found", unread, ""))
@@ -1179,7 +1199,10 @@ def _sarif_rules(
     if any(gid == "scaffold.json" for gid, _kind, _said, _sentence in outcomes):
         # The doctor's own finding has no gate; a result still needs a rule to hang on.
         rules.append(
-            {"id": "scaffold.json", "shortDescription": {"text": "a key no scanner reads"}}
+            {
+                "id": "scaffold.json",
+                "shortDescription": {"text": SCAFFOLD_FINDING},
+            }
         )
     if any(gid == WAIVERS for gid, _kind, _said, _sentence in outcomes):
         rules.append(
@@ -1498,6 +1521,10 @@ def print_working(manifest: dict[str, Any], root: pathlib.Path) -> int:
         print(f"  practice:  {entry.get('title', '(no title in this manifest)')}")
         print(f"  born from: {entry.get('born_from', '(origin not recorded in this manifest)')}")
         print(f"  held by:   {f'{held_by} — {named}' if named else held_by}")
+        # The preamble says each practice names the pull requests it held on; until F-0046
+        # (VG-39, 2026-12-27) the ids the manifest carries were read and never printed.
+        held_on = entry.get("held_on") or []
+        print(f"  held on:   {', '.join(str(ref) for ref in held_on) or '(none recorded)'}")
         print(f"  apply:     {entry.get('apply', '(nothing to do recorded in this manifest)')}")
     ledger = root / ".local" / "LESSONS.md"
     if ledger.is_file():
