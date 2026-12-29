@@ -10,10 +10,12 @@ YAML, and why the few lines of manifest reading here are not shared with
     python3 gates_doctor.py [root | --root DIR] [--manifest path]
                             [--installed | --rules | --working] [--sarif FILE]
 
-The project can be named either way. Every other tool in this bundle takes
-`--root`, and an operator who reaches for the same spelling here should be
-answered, not shown a usage error. Naming it twice is a misuse (exit 2): two
-roots that differ would leave the report silently about one of them.
+The project can be named either way. Every tool in this bundle that reads a
+tree — the nine scanners and `preflight.py` — takes `--root`, and an operator who
+reaches for the same spelling here should be answered, not shown a usage error
+(`lint_commits.py` and `check_issue_handoff.py` read a commit or a pull request,
+not a tree, and take no root). Naming it twice is a misuse (exit 2): two roots
+that differ would leave the report silently about one of them.
 
 **Four modes that measure different things, and the difference is the point:**
 

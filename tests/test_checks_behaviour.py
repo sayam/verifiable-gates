@@ -20,8 +20,9 @@ import json
 import re
 import shutil
 import subprocess
+import sys
 import time
-from typing import TYPE_CHECKING, Any, NamedTuple
+from typing import TYPE_CHECKING, Any, NamedTuple, cast
 
 import bundle
 import pytest
@@ -4479,3 +4480,141 @@ def test_the_yarn_verbs_that_fetch_nothing_stay_clean(
     }
     assert scan_install_pinning.main(build(tmp_path, files)) == 0
     capsys.readouterr()
+
+
+# ------------------------------------------------------------ --root, as the doctor promises
+#
+# `tools/gates_doctor.py` has said since 0.1.7 that every other tool in the bundle takes
+# `--root`, and every scanner answered `--root .` with its usage line and exit 2 (F-0025,
+# measured 2026-10-04 and again 2026-12-29). The flag is an alias for the positional, and
+# the two must answer alike. The shipped file is run **as a file, from a directory that is
+# not the project**: a flag that parsed but was ignored would scan the wrong tree and show.
+
+
+class RootCase(NamedTuple):
+    """A scanner, a tree it finds something in, and a fragment of what it says there."""
+
+    module: Any
+    dirty: dict[str, str]
+    config: dict[str, Any] | None
+    says: str
+
+
+def _root_case(dirty_half: object) -> RootCase:
+    """The dirty half of one of the pairs above, as a --root case."""
+    case = cast("Case", dirty_half)
+    return RootCase(case.module, case.dirty, case.config, case.gate)
+
+
+ROOT_CASES = [
+    *[pytest.param(_root_case(c.values[0]), id=c.id) for c in CASES],
+    pytest.param(
+        RootCase(
+            scan_adr_index, {"docs/adr/0001-a.md": ADR_BODY}, ADR_CONFIG, "adr-index-complete"
+        ),
+        id="adr-index",
+    ),
+    pytest.param(
+        RootCase(
+            scan_gates_registry,
+            {
+                "gates.yaml": "version: 1\ngates:\n  - id: x\n    title: t\n    kind: job\n"
+                "    severity: blocking\n    enforced_by: {job: x}\n    layer: internal\n"
+                "    pillar: devx\n"
+            },
+            None,
+            "gates-registry-total",
+        ),
+        id="gates-registry",
+    ),
+]
+ROOT_MODULES = [pytest.param(cast("RootCase", c.values[0]).module, id=c.id) for c in ROOT_CASES]
+
+
+def _run_scanner_file(
+    module: ModuleType, argv: list[str], cwd: pathlib.Path
+) -> subprocess.CompletedProcess[str]:
+    """Run the scanner the way a project does: the file itself, under the interpreter."""
+    return subprocess.run(  # noqa: S603 — argv is built here, interpreter is sys.executable
+        [sys.executable, str(module.__file__), *argv],
+        cwd=cwd,
+        capture_output=True,
+        text=True,
+        check=False,
+        timeout=120,
+    )
+
+
+@pytest.mark.parametrize("spelling", ["--root DIR", "--root=DIR"])
+@pytest.mark.parametrize("case", ROOT_CASES)
+def test_root_flag_answers_exactly_as_the_positional_in_the_shipped_file(
+    tmp_path: pathlib.Path, case: RootCase, spelling: str
+) -> None:
+    (tmp_path / "project").mkdir()
+    project = build(tmp_path / "project", case.dirty, case.config)
+    elsewhere = tmp_path / "elsewhere"
+    elsewhere.mkdir()
+    flag = ["--root", str(project)] if spelling == "--root DIR" else [f"--root={project}"]
+
+    by_position = _run_scanner_file(case.module, [str(project)], elsewhere)
+    by_flag = _run_scanner_file(case.module, flag, elsewhere)
+
+    assert by_position.returncode == 1, by_position.stdout + by_position.stderr
+    assert by_flag.returncode == 1, by_flag.stdout + by_flag.stderr
+    assert case.says in by_flag.stdout, "--root did not reach the scan"
+    assert by_flag.stdout == by_position.stdout, (
+        "the two spellings of the root must give one report"
+    )
+    assert by_flag.stderr == "", by_flag.stderr
+
+
+@pytest.mark.parametrize("module", ROOT_MODULES)
+def test_naming_the_root_twice_is_a_misuse_for_a_scanner_too(
+    tmp_path: pathlib.Path,
+    module: ModuleType,
+) -> None:
+    """Exit 2 with the usage line — not a silent choice between two directories (the
+    doctor's rule, held here for the scanners)."""
+    done = _run_scanner_file(module, [str(tmp_path), "--root", str(tmp_path)], tmp_path)
+
+    assert done.returncode == 2, done.stdout + done.stderr
+    assert done.stdout == ""
+    assert "usage:" in done.stderr
+    assert "--root" in done.stderr, "the usage line must show the spelling it accepts"
+
+
+@pytest.mark.parametrize(
+    ("argv", "names"),
+    [
+        (["scan.py", "p"], "p"),
+        (["scan.py", "--root", "p"], "p"),
+        (["scan.py", "--root=p"], "p"),
+        (["scan.py"], None),
+        (["scan.py", "--root"], None),
+        (["scan.py", "--root", ""], None),
+        (["scan.py", "p", "--root", "p"], None),
+        (["scan.py", "--help"], None),
+    ],
+    ids=[
+        "positional",
+        "flag",
+        "flag-equals",
+        "nothing",
+        "flag-alone",
+        "flag-empty",
+        "twice",
+        "an-option",
+    ],
+)
+@pytest.mark.parametrize("module", ROOT_MODULES)
+def test_the_root_is_read_from_either_spelling_and_from_nothing_else(
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+    module: ModuleType,
+    argv: list[str],
+    names: str | None,
+) -> None:
+    """The one parser every scanner carries, read in-process so coverage sees it."""
+    monkeypatch.chdir(tmp_path)
+    got = module._root_from_argv(argv)  # noqa: SLF001 — the parser is the subject
+    assert got == (None if names is None else (tmp_path / names).resolve())

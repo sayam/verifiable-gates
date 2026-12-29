@@ -893,8 +893,35 @@ def main(root: pathlib.Path) -> int:
         return 2
 
 
+def _named_root(args: list[str]) -> str | None:
+    """`DIR` out of `DIR`, `--root DIR` or `--root=DIR`; None for anything else.
+
+    Anything else is nothing, an option, `--root` with nothing after it, or a root named
+    twice: two roots that differ would leave the report silently about one of them.
+    """
+    if args[:1] == ["--root"]:
+        args = args[1:]
+    elif len(args) == 1 and args[0].startswith("--root="):
+        args = [args[0][len("--root=") :]]
+    if len(args) != 1 or args[0][:1] in {"", "-"}:
+        return None
+    return args[0]
+
+
+def _root_from_argv(argv: list[str]) -> pathlib.Path | None:
+    """The project named once on the command line, resolved; None is a misuse (exit 2).
+
+    `--root` is the spelling the doctor and `preflight.py` take, and the doctor's own
+    docstring promised it of every tool here while every scanner answered it with a usage
+    line (F-0025, 2026-12-29).
+    """
+    named = _named_root(argv[1:])
+    return pathlib.Path(named).resolve() if named else None
+
+
 if __name__ == "__main__":
-    if len(sys.argv) != 2:
-        print("usage: scan_gates_registry.py <root>", file=sys.stderr)
+    _root = _root_from_argv(sys.argv)
+    if _root is None:
+        print("usage: scan_gates_registry.py <root> | --root DIR", file=sys.stderr)
         sys.exit(2)
-    sys.exit(main(pathlib.Path(sys.argv[1]).resolve()))
+    sys.exit(main(_root))
