@@ -62,6 +62,21 @@ Notable changes to this project. The format follows
   name; it now gives all ninety the plain spelling's report. Nineteen cases in
   `tests/test_checks_behaviour.py`, sixteen red first and three controls green throughout;
   five mutations, each red at the cases written for it. Only `scan_install_pinning.py` changed.
+- **`actions-sha-pinned` reads a `uses:` through its tag and its anchor, wherever it stands.**
+  The twin of the entry above, in the other pinning scanner (F-0049). An anchor declared
+  with its tag first — `x-co: !!str &co "actions/checkout@<sha>" # v4` — was not in the
+  anchor map, so `uses: *co` was reported as `*co`: a finding on a pinned action, under a
+  name that is in nobody's workflow. Asked as a grid, the class had a second half nobody
+  had listed: in a flow mapping, a `uses:` with a tag or an anchor in front of it kept the
+  mapping's closing brace, `actions/checkout@v4}` — a wrong name on a floating action and a
+  false finding on a pinned one. Of 153 spellings — the step's own line and an anchor used
+  through its alias, every order of tag and anchor, every quoting, floating and pinned —
+  the published 0.10.1 scanner answered forty-two wrongly, fifteen of them false findings
+  on a pinned action; it now answers all 153 as it answers the plain one. The anchor
+  pattern accepts a tag before the `&`, and the token behind a tag or an anchor ends where
+  the plain one does, at a quote, a comma or a brace. Thirty-one cases in
+  `tests/test_checks_behaviour.py`, all red first; two mutations, each red at its own. Only
+  `scan_workflow_pinning.py` changed.
 
 ### Changed
 

@@ -93,7 +93,12 @@ USES = re.compile(
     r"""^(\s*)-?\s*(?:\{(?:[^{}]*?,)?\s*)?["']?uses["']?\s*:\s*["']?([^\s"',}]+)["']?(.*)$""",
     re.MULTILINE,
 )
-ANCHOR = re.compile(r"""^\s*(?:-\s*)?(?:["']?[\w.-]+["']?\s*:\s*)?&([\w-]+)\s+(.+?)\s*$""")
+# An anchor may be declared with its tag first (`x-co: !!str &co …`) as well as after it,
+# and an alias of one that was not in the map was reported as itself, `*co` — a finding on
+# a pinned action (F-0049, 2027-01-01; the twin of F-0048 in the install scanner).
+ANCHOR = re.compile(
+    r"""^\s*(?:-\s*)?(?:["']?[\w.-]+["']?\s*:\s*)?(?:!!?[\w:/.-]*\s+)?&([\w-]+)\s+(.+?)\s*$"""
+)
 ALIAS = re.compile(r"^\*([\w-]+)$")
 TAG = re.compile(r"^!!?[\w:/.-]*\s+")
 OWN_ANCHOR = re.compile(r"^&[\w-]+\s+")
@@ -207,9 +212,11 @@ def _anchors(text: str) -> dict[str, tuple[str, str]]:
 def _resolved(ref: str, after: str, anchors: dict[str, tuple[str, str]]) -> tuple[str, str]:
     """The value as the platform reads it: tag and own anchor dropped, an alias replaced
     by its anchor's value with the anchor line's comment beside it."""
+    # The token behind a tag or an anchor ends where USES ends its own: at a quote, or at
+    # the comma or the brace of a flow mapping — `{uses: &co x@v4}` kept its `}` (F-0049).
     while BARE.match(ref) and after.strip():
         ref, _, after = after.strip().partition(" ")
-        ref = ref.strip("\"'")
+        ref = ref.lstrip("\"'").rstrip("\"',}")
     ref = OWN_ANCHOR.sub("", TAG.sub("", ref.strip())).strip()
     alias = ALIAS.match(ref)
     if alias and alias.group(1) in anchors:

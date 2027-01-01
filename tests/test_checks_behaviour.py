@@ -4857,3 +4857,61 @@ def test_what_is_not_an_install_behind_the_same_dress_stays_quiet(
     root = build(tmp_path, {".github/workflows/ci.yml": f"{STEPS}      {step}\n"})
     assert scan_install_pinning.main(root) == 0
     assert "ci-tools-hash-pinned" not in capsys.readouterr().out
+
+
+# ----------------------------- a `uses:` behind a tag or an anchor, wherever it is (F-0049)
+#
+# The twin of the section above, in the other pinning scanner. An anchor declared with
+# its tag first (`x-co: !!str &co "actions/checkout@<sha>" # v4`) was not in the anchor
+# map, so `uses: *co` was reported as `*co` — a finding on a pinned action, under a name
+# that is in nobody's workflow (the one shape the F-0048 fix left, 2027-01-01). Asked as a
+# grid, the class had a second half: in a flow mapping, a `uses:` with a tag or an anchor
+# in front kept the mapping's closing brace (`actions/checkout@v4}`), which is a wrong
+# name on a floating action and a false finding on a pinned one.
+
+USES_FINDING = "actions-sha-pinned: .github/workflows/ci.yml: actions/checkout@v4\n"
+ACTIONS = {"floating": ("actions/checkout@v4", "", 1, USES_FINDING)}
+ACTIONS["pinned"] = (f"actions/checkout@{SHA}", " # v4", 0, "")
+
+
+@pytest.mark.parametrize("quote", ["", '"', "'"], ids=["plain", "double-quoted", "single-quoted"])
+@pytest.mark.parametrize("kind", ["floating", "pinned"])
+def test_an_alias_of_an_anchor_declared_with_its_tag_first_is_its_value(
+    tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str], kind: str, quote: str
+) -> None:
+    """`!!str &co …` declares the anchor as `&co !!str …` does: floating, the finding
+    names the action; pinned, with its version comment on the anchor's line, it is clean."""
+    action, comment, code, says = ACTIONS[kind]
+    body = f"x-co: !!str &co {quote}{action}{quote}{comment}\n{STEPS}      - uses: *co\n"
+    assert scan_workflow_pinning.main(build(tmp_path, {".github/workflows/ci.yml": body})) == code
+    assert capsys.readouterr().out == says
+
+
+@pytest.mark.parametrize("quote", ["", '"', "'"], ids=["plain", "double-quoted", "single-quoted"])
+@pytest.mark.parametrize(
+    "dress",
+    ["&co ", "!!str ", "&co !!str ", "!!str &co "],
+    ids=["anchor", "tag", "anchor-tag", "tag-anchor"],
+)
+@pytest.mark.parametrize("kind", ["floating", "pinned"])
+def test_a_flow_mapping_uses_behind_a_tag_or_an_anchor_is_read_without_the_brace(
+    tmp_path: pathlib.Path,
+    capsys: pytest.CaptureFixture[str],
+    kind: str,
+    dress: str,
+    quote: str,
+) -> None:
+    """`- {uses: &co actions/checkout@v4}` is the step `- uses: actions/checkout@v4` is,
+    and the brace that closes the mapping is no part of the action's name."""
+    action, comment, code, says = ACTIONS[kind]
+    body = f"{STEPS}      - {{uses: {dress}{quote}{action}{quote}}}{comment}\n"
+    assert scan_workflow_pinning.main(build(tmp_path, {".github/workflows/ci.yml": body})) == code
+    assert capsys.readouterr().out == says
+
+
+def test_a_flow_mapping_uses_behind_an_anchor_with_a_key_after_it_loses_the_comma_too(
+    tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    body = f"{STEPS}      - {{uses: &co actions/checkout@v4, name: checkout}}\n"
+    assert scan_workflow_pinning.main(build(tmp_path, {".github/workflows/ci.yml": body})) == 1
+    assert capsys.readouterr().out == USES_FINDING
