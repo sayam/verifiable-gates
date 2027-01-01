@@ -21,10 +21,12 @@ which is the one thing a project cannot add retroactively on their behalf.
 **A `Co-authored-by:` trailer is refused.** It hands authorship credit — and,
 on the platform, a contributor entry — to an address that signed nothing. A
 tool that helped write the change is not an author under the DCO; the person
-who signed is. The same goes for `Claude-Session:` and any other trailer an
-assistant appends by default: the reference implementation had a rule against
-them in a maintainer's notes and still shipped four commits carrying one on the
-day the rule was only a note, which is the whole argument for a gate.
+who signed is. The same goes for `Claude-Session:` and the other trailers an
+assistant is known to append by default — known by name: `FORBIDDEN_TRAILERS`
+below is the whole list, and a key that is not in it passes. The reference
+implementation had a rule against them in a maintainer's notes and still
+shipped four commits carrying one on the day the rule was only a note, which is
+the whole argument for a gate.
 
 **And so is every other attribution line a tool writes for itself**: the trailer
 keys in `FORBIDDEN_TRAILERS` (`Generated-by:`, `Designed-by:`, `Assisted-by:`,
