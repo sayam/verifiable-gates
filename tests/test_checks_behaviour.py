@@ -4618,3 +4618,137 @@ def test_the_root_is_read_from_either_spelling_and_from_nothing_else(
     monkeypatch.chdir(tmp_path)
     got = module._root_from_argv(argv)  # noqa: SLF001 — the parser is the subject
     assert got == (None if names is None else (tmp_path / names).resolve())
+
+
+# ------------------------------------------- sentences a helper says about itself, held
+#
+# A census of what the shipped scanners say about themselves (2026-10-04, F-0025) broke
+# each claim once against the whole suite. Seven breaks stayed green: the sentence was
+# true, and nothing would have noticed the day it stopped being. Six of the seven sit in
+# helpers that are copied between scanners — each scanner ships as one file and imports
+# no other — so a missing test was missing in every copy, and each case here is
+# parametrised over the scanners that carry one. Run again on 2027-01-01 against 2890
+# tests, the seven were green still.
+
+
+class SuffixCase(NamedTuple):
+    """A scanner, a workflow it finds something in, what sits beside it, and the finding."""
+
+    module: Any
+    workflow: str
+    beside: dict[str, str]
+    says: str
+
+
+YAML_SUFFIX = [
+    pytest.param(
+        SuffixCase(scan_workflow_pinning, FLOATING_ACTION, {}, "actions/checkout@v4"),
+        id="workflow-pinning",
+    ),
+    pytest.param(
+        SuffixCase(scan_install_pinning, FLOATING_INSTALL, {}, "pip install ruff"),
+        id="install-pinning",
+    ),
+    pytest.param(
+        SuffixCase(
+            scan_gates_registry,
+            PINNED_ACTION,
+            {"gates.yaml": "version: 1\ngates: []\n"},
+            "job with no gate in the index: a",
+        ),
+        id="gates-registry",
+    ),
+]
+
+
+@pytest.mark.parametrize("case", YAML_SUFFIX)
+def test_a_workflow_named_dot_yaml_is_read_as_one_named_dot_yml_is(
+    tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str], case: SuffixCase
+) -> None:
+    """`_yaml_files`: "Every YAML file under `directory`". The platform runs `ci.yaml`
+    exactly as it runs `ci.yml`; a scanner that read one suffix would answer NA over the
+    other, or lose the finding, and stay green."""
+    answers = {}
+    for name in ("ci.yml", "ci.yaml"):
+        files = {f".github/workflows/{name}": case.workflow, **case.beside}
+        code = case.module.main(build(tmp_path / name, files))
+        answers[name] = (code, capsys.readouterr().out.replace(name, "<workflow>"))
+
+    assert answers["ci.yaml"][0] == 1, "a workflow named .yaml was not judged"
+    assert case.says in answers["ci.yaml"][1]
+    assert answers["ci.yaml"] == answers["ci.yml"], "the two suffixes must answer alike"
+
+
+class AnchorCase(NamedTuple):
+    """A scanner, a workflow whose value sits behind a quoted anchor, and its answer."""
+
+    module: Any
+    body: str
+    code: int
+
+
+QUOTED_ANCHOR = [
+    pytest.param(
+        AnchorCase(
+            scan_workflow_pinning,
+            "x-co: &co {q}actions/checkout@" + "a" * 40 + "{q} # v4\n"
+            "jobs:\n  a:\n    steps:\n      - uses: *co\n",
+            0,
+        ),
+        id="workflow-pinning",
+    ),
+    pytest.param(
+        AnchorCase(
+            scan_install_pinning,
+            "x-cmd: &cmd {q}pip install ruff{q}\njobs:\n  a:\n    steps:\n      - run: *cmd\n",
+            1,
+        ),
+        id="install-pinning",
+    ),
+]
+
+
+@pytest.mark.parametrize("quote", ['"', "'"])
+@pytest.mark.parametrize("case", QUOTED_ANCHOR)
+def test_an_alias_is_its_anchors_value_without_the_quotes_around_it(
+    tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str], case: AnchorCase, quote: str
+) -> None:
+    """`_anchors`: "Every scalar anchor in the file … quotes and tag stripped". With the
+    quotes left on, a pinned action behind an alias is a false finding, and an unpinned
+    install behind one is NA — the quiet direction."""
+    files = {".github/workflows/ci.yml": case.body.replace("{q}", quote)}
+    assert case.module.main(build(tmp_path, files)) == case.code
+    out = capsys.readouterr().out
+    assert quote not in out, "the quotes are YAML's, not part of the value"
+    if case.code:
+        assert "ci.yml: pip install ruff" in out, "the install behind the alias was not read"
+    else:
+        assert out == "", "a pinned action read through its alias is clean"
+
+
+def test_every_debug_line_of_one_entrypoint_is_reported(
+    tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """`_debug_findings`: "Every line that opens the debugger". Two in one file are two
+    findings; told of the first alone, a project fixes it and ships the second."""
+    files = {"run.py": "app = object()\napp.debug = True\napp.run(debug=True)\n"}
+    assert scan_entrypoint_debug.main(build(tmp_path, files)) == 1
+    out = capsys.readouterr().out
+    assert "run.py:2 .debug = True" in out
+    assert "run.py:3 .run(debug=True)" in out
+
+
+@pytest.mark.parametrize("scanner", OWN_SCANNERS)
+def test_the_starting_workflow_beside_one_of_the_projects_own_is_not_nothing_of_yours(
+    tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str], scanner: ModuleType
+) -> None:
+    """`_nothing_of_yours`: "Every file read is the bundle's untouched starting workflow".
+    Every, not any: the untouched template beside a workflow the project wrote does not
+    turn the rule NA over the one that is theirs. `scan_workflow_pinning` carries the
+    same test without the sentence, and is held with it."""
+    own = FLOATING_ACTION + "      - run: pip install ruff\n"
+    files = {**STARTING, ".github/workflows/ci.yml": own}
+    assert scanner.main(build(tmp_path, files)) == 1
+    out = capsys.readouterr().out
+    assert "nothing of yours" not in out, "one file of the bundle's is not every file"
+    assert ".github/workflows/ci.yml: " in out
