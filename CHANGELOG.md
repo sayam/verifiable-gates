@@ -36,6 +36,14 @@ Notable changes to this project. The format follows
   last line counts, instead of speaking of `suite` gates it does not ship. Two tests red first,
   three controls green throughout, each guard proved by reverting it alone. The fifth
   sentence of the item, `--root` on the scanners, is F-0025 and is not here.
+- **The commit gate's docstring names its list instead of saying "any other trailer".**
+  `tools/lint_commits.py` said a `Claude-Session:` trailer is refused "and any other trailer an
+  assistant appends by default", over a list of names — two when the sentence was written,
+  sixteen today (F-0025). A list cannot hold *any*: measured on an installed bundle
+  (2027-01-01), each of the sixteen keys is refused, and a key that is not in the list passes
+  — `Reviewed-by`, and just as readily `AI-Generated`, `Drafted-by` or `Model`. The sentence now
+  says so: the trailers an assistant is known to append by default, known by name, with
+  `FORBIDDEN_TRAILERS` as the whole list. Sentence to the code; no behaviour changed.
 
 ### Changed
 
