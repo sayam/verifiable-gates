@@ -98,6 +98,17 @@ Notable changes to this project. The format follows
   said so: the step runs only on a release, so the next cut's post-release check is where the
   predicate type is read back from the registry.
 
+- **The direct `actions/attest` step carries the `NODE_OPTIONS` its wrappers set.** Moving the
+  SBOM step off `attest-sbom` (above) also moved it off something the wrapper did around the
+  action: both wrappers — `attest-sbom` and `attest-build-provenance`, which the provenance
+  step still uses — call `actions/attest` with `NODE_OPTIONS: --max-http-header-size=32768`,
+  and a direct call gets that only if the workflow sets it. Read from the wrappers' own
+  history, the option was added in 2025-08 for `push-to-registry` against registries that
+  answer with more than node's 16 KB of headers; this workflow pushes to no registry, so
+  nothing here is known to need it. It is set all the same, so that the step differs from
+  the one every release so far has run by the wrapper and by nothing else. Not checked here,
+  and said so: the step runs only on a release.
+
 - **Seven sentences the scanners say about themselves are held by a test.** A census of the
   docstrings a project receives (2026-10-04, F-0025) broke each claim once against the whole
   suite, and seven breaks stayed green: `.yaml` dropped from `_yaml_files` in three scanners,

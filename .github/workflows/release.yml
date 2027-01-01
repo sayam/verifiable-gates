@@ -93,8 +93,16 @@ jobs:
           subject-path: |
             dist/*.whl
             dist/*.tar.gz
+      # Both wrappers of `actions/attest` — `attest-build-provenance` above, and the retired
+      # `attest-sbom` this step used up to v0.10.1 — call it with this option set (theirs
+      # since 2025-08, for registries that answer `push-to-registry` with more than node's
+      # 16 KB of headers). This step pushes to no registry; called directly, the action gets
+      # the option only from here, and it is carried so that the step differs from the one
+      # every release so far has run by the wrapper and by nothing else.
       - name: attest the SBOM against the wheel
         uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        env:
+          NODE_OPTIONS: "--max-http-header-size=32768"
         with:
           subject-path: dist/*.whl
           sbom-path: dist/sbom.cdx.json
