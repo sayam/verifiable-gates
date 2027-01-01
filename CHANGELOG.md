@@ -57,6 +57,19 @@ Notable changes to this project. The format follows
   said so: the step runs only on a release, so the next cut's post-release check is where the
   predicate type is read back from the registry.
 
+- **Seven sentences the scanners say about themselves are held by a test.** A census of the
+  docstrings a project receives (2026-10-04, F-0025) broke each claim once against the whole
+  suite, and seven breaks stayed green: `.yaml` dropped from `_yaml_files` in three scanners,
+  the quotes left on an anchor's value in two, only the first debug line of an entrypoint
+  reported, and `all` turned to `any` where an untouched starting workflow makes a rule NA.
+  Each sentence was true, and nothing would have noticed the day it stopped being — in six
+  of the seven the narrower scanner answers NA or drops a finding, the quiet direction. Run
+  again against the 2890 tests of 2027-01-01, the seven were green still. Four tests in
+  `tests/test_checks_behaviour.py` now hold them, each parametrised over every scanner that
+  carries a copy of the helper; an eighth copy the census had not broken, the same `all` in
+  `scan_workflow_pinning.py`, is held with them. Proved by mutation: eight breaks, eight red,
+  each at the test written for it. No scanner changed.
+
 ## [0.10.1] - 2026-12-29
 
 A patch: every entry below is a fix, a correction of a sentence to what the code does, or a
