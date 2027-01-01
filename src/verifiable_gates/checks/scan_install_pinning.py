@@ -484,10 +484,19 @@ def _bundles_own(text: str) -> bool:
 # step; the keys before it, up to their last comma, are skipped (2026-12-27).
 USES = re.compile(r"""^(\s*)-?\s*(?:\{(?:[^{}]*?,)?\s*)?["']?uses["']?\s*:\s*(.+?)\s*$""")
 BLOCK = re.compile(r"^[|>][-+]?$")
-ANCHOR = re.compile(r"""^\s*(?:-\s*)?(?:["']?[\w.-]+["']?\s*:\s*)?&([\w-]+)\s+(.+?)\s*$""")
+# A node's properties — its tag and an anchor of its own — stand in front of the value in
+# either order (`!!str &cmd "…"`, `&cmd !!str "…"`), and a comment may follow it. The
+# quotes, the alias and the block marker are what is left when those are gone, not
+# before: `run: &cmd "pip install ruff"` was read as the quoted word, a command of
+# that name, and answered NA over the only install in the workflow; `!!str "…"` and
+# `"…"  # tools` did the same, `*cmd  # reuse` was not an alias, and an anchor
+# declared with its tag first was not an anchor (F-0048, 2027-01-01).
+ANCHOR = re.compile(
+    r"""^\s*(?:-\s*)?(?:["']?[\w.-]+["']?\s*:\s*)?(?:!!?[\w:/.-]*\s+)?&([\w-]+)\s+(.+?)\s*$"""
+)
 ALIAS = re.compile(r"^\*([\w-]+)$")
 TAG = re.compile(r"^!!?[\w:/.-]*\s+")
-OWN_ANCHOR = re.compile(r"^&[\w-]+\s+")
+PROPERTIES = re.compile(r"^(?:(?:!!?[\w:/.-]*|&[\w-]+)\s+)+")
 WITH = re.compile(r"^(\s*)with\s*:\s*$")
 
 
@@ -502,8 +511,9 @@ def _anchors(text: str) -> dict[str, str]:
 
 
 def _resolved(value: str, anchors: dict[str, str]) -> str:
-    """The value as the platform reads it: tag and own anchor dropped, an alias replaced."""
-    value = OWN_ANCHOR.sub("", TAG.sub("", value.strip())).strip()
+    """The value as the platform reads it: the comment behind it cut, its tag and own
+    anchor dropped whichever stands first, its quotes taken off, an alias replaced."""
+    value = _unquoted(PROPERTIES.sub("", _without_comment(value).strip()))
     alias = ALIAS.match(value)
     return anchors.get(alias.group(1), value) if alias else value
 
@@ -785,7 +795,7 @@ def _run_lines(text: str) -> list[str]:
         match = None if flow else RUN.match(lines[index])
         index += 1
         if flow:
-            found.append(_resolved(_unquoted(flow.group(1).strip()), anchors))
+            found.append(_resolved(flow.group(1), anchors))
             continue
         if not match:
             continue
@@ -802,12 +812,13 @@ def _run_lines(text: str) -> list[str]:
         ):
             rest.append(lines[index])
             index += 1
-        if value.startswith("|"):
+        marker = PROPERTIES.sub("", value)
+        if marker.startswith("|"):
             found += [prefix + line.lstrip() if prefix else line for line in rest]
-        elif BLOCK.match(value):
+        elif BLOCK.match(marker):
             found += [prefix + line for line in _folded(rest)]
         else:
-            joined = _resolved(_unquoted(" ".join(_folded([value, *rest]))), anchors)
+            joined = _resolved(" ".join(_folded([value, *rest])), anchors)
             found.append(prefix + joined)
     return found
 

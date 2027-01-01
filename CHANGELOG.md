@@ -44,6 +44,24 @@ Notable changes to this project. The format follows
   — `Reviewed-by`, and just as readily `AI-Generated`, `Drafted-by` or `Model`. The sentence now
   says so: the trailers an assistant is known to append by default, known by name, with
   `FORBIDDEN_TRAILERS` as the whole list. Sentence to the code; no behaviour changed.
+- **`ci-tools-hash-pinned` reads a `run:` value the way YAML does, whatever stands around
+  it.** `run: &cmd "pip install ruff"` was read as the quoted word — a command of that name,
+  not an install — because the quotes were taken off before the anchor in front of them
+  was; with no other install in the workflow the rule answered *NA … found no install line*
+  and exited 0 (F-0048, met 2027-01-01 while another test was being written; the 0.10.1
+  scanner answers the same). Asked of its neighbours, the class was wider, and none of it
+  needs an anchor to be unusual: a tag in front did the same (`!!str "…"`), so did a
+  comment behind a quoted value (`"pip install ruff"  # tools`); an alias followed by a
+  comment was not an alias; an anchor declared with its tag first was not an anchor; and a
+  block marker behind an anchor was not a block marker, so `&cmd |` joined its lines into
+  one command — a false finding. The value is now read in YAML's own order: the comment cut,
+  the tag and the anchor dropped whichever stands first, the quotes taken off, the alias
+  followed. Asked as a grid — three ways to write the key, five of tag and anchor, three of
+  quoting, with and without a comment: ninety spellings of one unpinned install — the
+  published 0.10.1 scanner answered fifty-two with NA and six with a finding under the wrong
+  name; it now gives all ninety the plain spelling's report. Nineteen cases in
+  `tests/test_checks_behaviour.py`, sixteen red first and three controls green throughout;
+  five mutations, each red at the cases written for it. Only `scan_install_pinning.py` changed.
 
 ### Changed
 

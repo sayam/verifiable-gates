@@ -4752,3 +4752,108 @@ def test_the_starting_workflow_beside_one_of_the_projects_own_is_not_nothing_of_
     out = capsys.readouterr().out
     assert "nothing of yours" not in out, "one file of the bundle's is not every file"
     assert ".github/workflows/ci.yml: " in out
+
+
+# ------------------------------ a run value behind a tag, an anchor or a comment (F-0048)
+#
+# `run: &cmd "pip install ruff"` was read as the quoted word `"pip install ruff"` — a
+# command of that name, not an install — because the quotes were taken off before the
+# anchor in front of them was, and the rule answered `NA … found no install line`, exit
+# 0, over the only install in the workflow (met 2027-01-01, while the tests above were
+# being written). Asked of its neighbours, the class was wider: a tag in front does the
+# same (`!!str "…"`), so does a comment behind, with no anchor at all (`"…"  # tools`);
+# an alias followed by a comment was not an alias; an anchor declared with its tag first
+# was not an anchor; and a block marker behind an anchor was not a block marker. YAML
+# reads every one of these as the plain string, so each is judged as the plain string is.
+
+STEPS = "jobs:\n  a:\n    steps:\n"
+ONE_FINDING = "ci-tools-hash-pinned: .github/workflows/ci.yml: pip install ruff\n"
+
+
+@pytest.mark.parametrize(
+    "step",
+    [
+        '- run: &cmd "pip install ruff"',
+        "- run: &cmd 'pip install ruff'",
+        '- run: &cmd "pip install ruff"  # tools',
+        '- run: !!str "pip install ruff"',
+        '- run: &cmd !!str "pip install ruff"',
+        '- run: !!str &cmd "pip install ruff"',
+        '- "run": &cmd "pip install ruff"',
+        '- {run: &cmd "pip install ruff"}',
+        '- {run: !!str "pip install ruff"}',
+        '- run: "pip install ruff"  # tools',
+        "- run: 'pip install ruff'  # tools",
+        "- run: &cmd >\n          pip install ruff",
+    ],
+    ids=[
+        "anchor-double-quotes",
+        "anchor-single-quotes",
+        "anchor-quotes-comment",
+        "tag-quotes",
+        "anchor-tag-quotes",
+        "tag-anchor-quotes",
+        "quoted-key-anchor-quotes",
+        "flow-anchor-quotes",
+        "flow-tag-quotes",
+        "double-quotes-comment",
+        "single-quotes-comment",
+        "anchor-on-a-folded-block",
+    ],
+)
+def test_an_install_behind_a_tag_an_anchor_or_a_comment_is_read_as_the_plain_one_is(
+    tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str], step: str
+) -> None:
+    """One step, one unpinned install: the report is the plain spelling's, to the byte."""
+    plain = build(
+        tmp_path / "plain", {".github/workflows/ci.yml": STEPS + "      - run: pip install ruff\n"}
+    )
+    assert scan_install_pinning.main(plain) == 1
+    assert capsys.readouterr().out == ONE_FINDING
+
+    dressed = build(tmp_path / "dressed", {".github/workflows/ci.yml": f"{STEPS}      {step}\n"})
+    assert scan_install_pinning.main(dressed) == 1, "the install was not read"
+    assert capsys.readouterr().out == ONE_FINDING
+
+
+@pytest.mark.parametrize(
+    ("body", "findings"),
+    [
+        (f"x-cmd: &cmd pip install ruff\n{STEPS}      - run: *cmd  # reuse\n", 1),
+        (f'x-cmd: !!str &cmd "pip install ruff"\n{STEPS}      - run: *cmd\n', 1),
+        (f'{STEPS}      - run: &cmd "pip install ruff"\n      - run: *cmd\n', 2),
+    ],
+    ids=["alias-then-a-comment", "anchor-with-its-tag-first", "quoted-anchor-line-and-its-alias"],
+)
+def test_an_alias_is_followed_past_a_comment_a_tag_and_quotes(
+    tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str], body: str, findings: int
+) -> None:
+    """`*cmd  # reuse` is the alias; `!!str &cmd "…"` declares the anchor; and a quoted
+    value on the anchor's own line is a step too — two findings, as the unquoted pair has."""
+    assert scan_install_pinning.main(build(tmp_path, {".github/workflows/ci.yml": body})) == 1
+    assert capsys.readouterr().out == ONE_FINDING * findings
+
+
+@pytest.mark.parametrize(
+    "step",
+    [
+        '- run: &cmd "echo hello"',
+        '- run: !!str "pip install --require-hashes -r requirements.txt"',
+        "- run: 'echo done'  # pip install ruff",
+        "- run: &cmd |\n          pip\n          install ruff",
+    ],
+    ids=[
+        "anchor-quotes-no-install",
+        "tag-quotes-pinned",
+        "install-named-in-a-comment",
+        "anchor-on-a-literal-block",
+    ],
+)
+def test_what_is_not_an_install_behind_the_same_dress_stays_quiet(
+    tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str], step: str
+) -> None:
+    """The other direction: reading through the dress must not invent a finding — and a
+    literal block behind an anchor keeps its lines apart, as a bare one does."""
+    root = build(tmp_path, {".github/workflows/ci.yml": f"{STEPS}      {step}\n"})
+    assert scan_install_pinning.main(root) == 0
+    assert "ci-tools-hash-pinned" not in capsys.readouterr().out
